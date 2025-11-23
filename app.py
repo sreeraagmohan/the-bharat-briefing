@@ -7,6 +7,8 @@ from dotenv import load_dotenv
 import feedparser
 import numpy as np
 from openai import OpenAI
+import smtplib
+from email.mime.text import MIMEText
 
 from sources import ALL_FEEDS, URL_TO_WEIGHT
 
@@ -231,6 +233,33 @@ def generate_editorial_text(formatted_cluster_text: str) -> str:
 
 
 # ========= MAIN =========
+def send_email(subject: str, body: str, recipients: list) -> None:
+    """
+    Send the Darpan draft via Gmail SMTP to the contributor list.
+    Uses credentials from environment variables.
+    """
+    smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
+    smtp_port = int(os.getenv("SMTP_PORT", "587"))
+    username = os.getenv("SMTP_USERNAME")
+    password = os.getenv("SMTP_PASSWORD")
+
+    if not username or not password:
+        print("SMTP credentials missing; skipping email send.")
+        return
+
+    msg = MIMEText(body, "plain", "utf-8")
+    msg["Subject"] = subject
+    msg["From"] = username
+    msg["To"] = ", ".join(recipients)
+
+    try:
+        with smtplib.SMTP(smtp_server, smtp_port) as server:
+            server.starttls()
+            server.login(username, password)
+            server.sendmail(username, recipients, msg.as_string())
+        print(f"Email sent to: {', '.join(recipients)}")
+    except Exception as e:
+        print(f"Error sending email: {e}")
 
 def run_once():
     print("=== Darpan: fetch + semantic cluster test run ===")
@@ -274,6 +303,15 @@ def run_once():
     editorial_output = generate_editorial_text(formatted)
     print("\n=== DARPAN NEWSLETTER DRAFT ===\n")
     print(editorial_output)
+    # Email the draft to contributors
+    today_str = datetime.now().strftime("%d %B %Y")
+    subject = f"Darpan – India Newsletter Draft – {today_str}"
+    recipients = [
+        "sreeraagmohan@gmail.com",
+        "janzchng@gmail.com",
+        "katrina1216@gmail.com",
+    ]
+    send_email(subject, editorial_output, recipients)
 
 
 if __name__ == "__main__":
