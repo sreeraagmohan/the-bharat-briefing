@@ -9,6 +9,8 @@ import numpy as np
 from openai import OpenAI
 import smtplib
 from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from email.mime.application import MIMEApplication
 
 from sources import ALL_FEEDS, URL_TO_WEIGHT
 
@@ -233,10 +235,10 @@ def generate_editorial_text(formatted_cluster_text: str) -> str:
 
 
 # ========= MAIN =========
-def send_email(subject: str, body: str, recipients: list) -> None:
+def send_email(subject: str, body: str, recipients: list, attachment_path: str | None = None) -> None:
     """
     Send the Darpan draft via Gmail SMTP to the contributor list.
-    Uses credentials from environment variables.
+    Uses credentials from environment variables. Optionally attaches a file.
     """
     smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
     smtp_port = int(os.getenv("SMTP_PORT", "587"))
@@ -247,10 +249,23 @@ def send_email(subject: str, body: str, recipients: list) -> None:
         print("SMTP credentials missing; skipping email send.")
         return
 
-    msg = MIMEText(body, "plain", "utf-8")
+    msg = MIMEMultipart()
     msg["Subject"] = subject
     msg["From"] = username
     msg["To"] = ", ".join(recipients)
+
+    msg.attach(MIMEText(body, "plain", "utf-8"))
+
+    # Attach raw ranking file if provided
+    if attachment_path and os.path.exists(attachment_path):
+        try:
+            with open(attachment_path, "rb") as f:
+                part = MIMEApplication(f.read(), Name=os.path.basename(attachment_path))
+            part["Content-Disposition"] = f'attachment; filename="{os.path.basename(attachment_path)}"'
+            msg.attach(part)
+            print(f"Attached file: {attachment_path}")
+        except Exception as e:
+            print(f"Error attaching file {attachment_path}: {e}")
 
     try:
         with smtplib.SMTP(smtp_server, smtp_port) as server:
@@ -298,6 +313,52 @@ def run_once():
                         print(f"         {link}")
         print()
 
+    # Include raw ranking table before editorial generation
+    print("\n=== RAW STORY RANKING (for editorial context) ===\n")
+    raw_lines: List[str] = []
+    raw_lines.append("RAW STORY RANKING (for editorial context)")
+    for i, (rep_title, count, sources, titles_in_cluster, total_weight) in enumerate(ranked, start=1):
+        line_title = f"{i}. {rep_title}"
+        print(line_title)
+        raw_lines.append(line_title)
+
+        line_sources = f"   Sources ({count}): {', '.join(sources)}"
+        print(line_sources)
+        raw_lines.append(line_sources)
+
+        line_weight = f"   Weight Score: {total_weight:.1f}"
+        print(line_weight)
+        raw_lines.append(line_weight)
+
+        print("   Headlines:")
+        raw_lines.append("   Headlines:")
+        for t in titles_in_cluster:
+            h_line = f"     - {t}"
+            print(h_line)
+            raw_lines.append(h_line)
+
+        # Add timestamp + link mapping
+        for item in items:
+            if item['title'] in titles_in_cluster:
+                ts = item["published"].strftime("%Y-%m-%d %H:%M UTC")
+                link = item.get("link")
+                meta_line = f"       [{ts}] {item['source']}: {item['title']}"
+                print(meta_line)
+                raw_lines.append(meta_line)
+                if link:
+                    link_line = f"         Link: {link}"
+                    print(link_line)
+                    raw_lines.append(link_line)
+        print()
+        raw_lines.append("")
+
+    raw_output_str = "\n".join(raw_lines)
+    date_str = datetime.now().strftime("%Y-%m-%d")
+    raw_filename = f"darpan_raw_{date_str}.txt"
+    with open(raw_filename, "w", encoding="utf-8") as f:
+        f.write(raw_output_str)
+    print(f"Saved raw ranking to {raw_filename}")
+
     # Generate editorial newsletter draft using the clustered stories
     formatted = format_for_editorial_prompt(ranked)
     editorial_output = generate_editorial_text(formatted)
@@ -311,7 +372,7 @@ def run_once():
         "janzchng@gmail.com",
         "katrina1216@gmail.com",
     ]
-    send_email(subject, editorial_output, recipients)
+    send_email(subject, editorial_output, recipients, attachment_path=raw_filename)
 
 
 if __name__ == "__main__":
