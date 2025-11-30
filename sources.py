@@ -13,9 +13,6 @@ GOVERNMENT_FEEDS = {
     # --- Core portals & govt-wide feeds ---
     "pib_press_releases": "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3",
     "pib_features": "https://pib.gov.in/RssMain.aspx?ModId=18&Lang=1&Regid=3",
-    "national_services_portal_en": "https://services.india.gov.in/feed/index?ln=en",
-    # Hindi version exists as well; you can enable later if you want vernacular coverage
-    "national_services_portal_hi": "https://services.india.gov.in/feed/index?ln=hi",
 
     # --- Ministries / foreign affairs ---
     # MEA exposes multiple feeds (press releases, speeches, etc.) from this index page.
@@ -45,40 +42,32 @@ NATIONAL_DAILIES_FEEDS = {
     "indian_express_india": "https://indianexpress.com/section/india/feed/",
 
     # Times of India – India feed (narrower national desk scope)
-    "times_of_india_india": "https://timesofindia.indiatimes.com/rssfeeds/1221656.cms",
-
-    # Hindustan Times – RSS index (choose India-specific in next iteration if needed)
-    "hindustan_times_index": "https://www.hindustantimes.com/rss",
+    "times_of_india_india": "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms",
 }
 
 # === Tier 2: Business & economy ===
 
 BUSINESS_FEEDS = {
     # Business Standard – RSS feeds index
-    "business_standard_index": "https://www.business-standard.com/rss-feeds/listing",
+    "business_standard_index": "https://www.business-standard.com/rss/home_page_top_stories.rss",
 
     # Livemint – RSS home + News + Politics/Policy
-    "livemint_index": "https://www.livemint.com/rss",
-    "livemint_news": "https://www.livemint.com/rss/newsRSS",
-    "livemint_politics": "https://www.livemint.com/rss/politicsRSS",
-
-    # Financial Express – RSS / syndication page with category feeds
-    "financial_express_index": "https://www.financialexpress.com/about/rss/",
+    "livemint_index": "https://www.livemint.com/rss/news",
 }
 
 # === Tier 2: Digital / TV portals ===
 
 DIGITAL_MEDIA_FEEDS = {
     # NDTV – full list of feeds (including India, latest, etc.)
-    "ndtv_index": "https://www.ndtv.com/rss",
+    "ndtv_index": "https://feeds.feedburner.com/ndtvnews-india-news",
 
     # India Today – RSS directory (India / Nation / Economy etc. listed)
-    "india_today_index": "https://www.indiatoday.in/rss",
+    "india_today_index": "https://www.indiatoday.in/rss/1206514",
 
-    # The Wire – independent digital outlet, WordPress-based; main feed:
+    # The Wire – independent digital outlet, WordPress-based; main feed (doesn't work):
     "the_wire_main": "https://thewire.in/feed",
 
-    # Scroll.in – WordPress-based; main site feed:
+    # Scroll.in – WordPress-based; main site feed (doesn't work):
     "scroll_main": "https://scroll.in/feed",
 }
 

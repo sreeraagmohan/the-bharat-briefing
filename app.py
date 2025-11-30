@@ -1,7 +1,7 @@
 import os
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
-from typing import List, Dict, Tuple
+from typing import List, Dict, Tuple, Optional
 from dotenv import load_dotenv
 
 import feedparser
@@ -25,7 +25,7 @@ NEWS_SOURCES = list(ALL_FEEDS.values())
 LOOKBACK_HOURS = 24
 
 # How many top stories to show
-TOP_K_HEADLINES = 4
+TOP_K_HEADLINES = 10
 
 # Single-source story cap per outlet (fairness constraint)
 SINGLE_SOURCE_LIMIT = 3
@@ -235,7 +235,7 @@ def generate_editorial_text(formatted_cluster_text: str) -> str:
 
 
 # ========= MAIN =========
-def send_email(subject: str, body: str, recipients: list, attachment_path: str | None = None) -> None:
+def send_email(subject: str, body: str, recipients: list, attachments: Optional[List[str]] = None) -> None:
     """
     Send the Darpan draft via Gmail SMTP to the contributor list.
     Uses credentials from environment variables. Optionally attaches a file.
@@ -256,16 +256,18 @@ def send_email(subject: str, body: str, recipients: list, attachment_path: str |
 
     msg.attach(MIMEText(body, "plain", "utf-8"))
 
-    # Attach raw ranking file if provided
-    if attachment_path and os.path.exists(attachment_path):
-        try:
-            with open(attachment_path, "rb") as f:
-                part = MIMEApplication(f.read(), Name=os.path.basename(attachment_path))
-            part["Content-Disposition"] = f'attachment; filename="{os.path.basename(attachment_path)}"'
-            msg.attach(part)
-            print(f"Attached file: {attachment_path}")
-        except Exception as e:
-            print(f"Error attaching file {attachment_path}: {e}")
+    # Attach files if provided
+    if attachments:
+        for attachment_path in attachments:
+            if attachment_path and os.path.exists(attachment_path):
+                try:
+                    with open(attachment_path, "rb") as f:
+                        part = MIMEApplication(f.read(), Name=os.path.basename(attachment_path))
+                    part["Content-Disposition"] = f'attachment; filename="{os.path.basename(attachment_path)}"'
+                    msg.attach(part)
+                    print(f"Attached file: {attachment_path}")
+                except Exception as e:
+                    print(f"Error attaching file {attachment_path}: {e}")
 
     try:
         with smtplib.SMTP(smtp_server, smtp_port) as server:
@@ -280,6 +282,18 @@ def run_once():
     print("=== Darpan: fetch + semantic cluster test run ===")
 
     items = fetch_recent_headlines()
+    # Save fetched headlines to file (dated)
+    date_str = datetime.now().strftime("%Y-%m-%d")
+    fetched_filename = f"darpan_fetched_headlines_{date_str}.txt"
+    with open(fetched_filename, "w", encoding="utf-8") as f:
+        for item in items:
+            ts = item["published"].strftime("%Y-%m-%d %H:%M UTC")
+            line = f"[{ts}] {item['source']}: {item['title']}"
+            link = item.get("link")
+            if link:
+                line += f" ({link})"
+            f.write(line + "\n")
+    print(f"Saved fetched headlines to {fetched_filename}")
     print(f"\nFetched {len(items)} headlines in the last {LOOKBACK_HOURS} hours.")
 
     if not items:
@@ -353,7 +367,6 @@ def run_once():
         raw_lines.append("")
 
     raw_output_str = "\n".join(raw_lines)
-    date_str = datetime.now().strftime("%Y-%m-%d")
     raw_filename = f"darpan_raw_{date_str}.txt"
     with open(raw_filename, "w", encoding="utf-8") as f:
         f.write(raw_output_str)
@@ -372,7 +385,7 @@ def run_once():
         "janzchng@gmail.com",
         "katrina1216@gmail.com",
     ]
-    send_email(subject, editorial_output, recipients, attachment_path=raw_filename)
+    send_email(subject, editorial_output, recipients, attachments=[raw_filename, fetched_filename])
 
 
 if __name__ == "__main__":
