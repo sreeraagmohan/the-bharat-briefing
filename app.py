@@ -282,27 +282,33 @@ def run_once():
     print("=== Darpan: fetch + semantic cluster test run ===")
 
     items = fetch_recent_headlines()
-    # Save fetched headlines to file (dated)
-    date_str = datetime.now().strftime("%Y-%m-%d")
-    fetched_filename = f"darpan_fetched_headlines_{date_str}.txt"
-    with open(fetched_filename, "w", encoding="utf-8") as f:
-        for item in items:
-            ts = item["published"].strftime("%Y-%m-%d %H:%M UTC")
-            line = f"[{ts}] {item['source']}: {item['title']}"
-            link = item.get("link")
-            if link:
-                line += f" ({link})"
-            f.write(line + "\n")
-    print(f"Saved fetched headlines to {fetched_filename}")
-    print(f"\nFetched {len(items)} headlines in the last {LOOKBACK_HOURS} hours.")
 
     if not items:
         print("No headlines found – try increasing LOOKBACK_HOURS or checking the feeds.")
         return
 
-    ranked = cluster_headlines_by_similarity(items, top_k=TOP_K_HEADLINES)
+    # Save fetched headlines to file (dated) — grouped and numbered by source
+    date_str = datetime.now().strftime("%Y-%m-%d")
+    fetched_filename = f"darpan_fetched_headlines_{date_str}.txt"
+    # Group items by source
+    source_map: Dict[str, List[Dict]] = {}
+    for it in items:
+        source_map.setdefault(it.get("source", "Unknown"), []).append(it)
 
-    print(f"\nTop {len(ranked)} clustered stories:\n")
+    with open(fetched_filename, "w", encoding="utf-8") as f:
+        for src in sorted(source_map.keys()):
+            f.write(f"<h3>{src}</h3>\n")
+            # sort by published time, newest first
+            src_items_sorted = sorted(source_map[src], key=lambda x: x["published"], reverse=True)
+            for i, it in enumerate(src_items_sorted, start=1):
+                f.write(f"{i}. {it['title']}\n")
+                link = it.get("link")
+                if link:
+                    f.write(f"Link: {link}\n")
+            f.write("\n")
+    print(f"Saved fetched headlines to {fetched_filename}")
+
+    ranked = cluster_headlines_by_similarity(items, top_k=TOP_K_HEADLINES)
     for i, (rep_title, count, sources, titles_in_cluster, total_weight) in enumerate(ranked, start=1):
         print(f"{i}. {rep_title}")
         print(f"   Mentioned in {count} source(s) (score={total_weight:.1f}): {', '.join(sources)}")
@@ -385,7 +391,7 @@ def run_once():
         "janzchng@gmail.com",
         "katrina1216@gmail.com",
     ]
-    send_email(subject, editorial_output, recipients, attachments=[raw_filename, fetched_filename])
+    # send_email(subject, editorial_output, recipients, attachments=[raw_filename, fetched_filename])
 
 
 if __name__ == "__main__":
