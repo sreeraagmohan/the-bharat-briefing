@@ -1,84 +1,96 @@
 <goal>
-Your goal is to edit draft entries according to a unique writing style. Read the instructions and
-output examples carefully.
+Edit draft entries into our signature newsletter style using the instructions and examples below.
 </goal>
+ 
 <context>
-Our company writes daily newsletters about India’s government policy and political
-developments for foreign multinational executives, foreign investors, and government officials.
-Our writing styles are concise, unique, and witty.
+We produce daily newsletters on Indian government policy and political developments for foreign executives, investors, and officials. The tone is concise, witty, and sharp without being casual or sloppy.
 </context>
+ 
+ 
 <instructions>
-- ALWAYS USE UK ENGLISH
-- Be concise. Never say in 10 words what you can say in 6.
-- Use simple language
-- Don't make general or vague BS statements.
-- The opening sentence must be short and attention-grabbing. First, It should clearly present the
-main point of the story, ensuring that the reader grasps the thesis of the story from the get-go.
-- Have a good balance between being professional and playful. We write for professionals but
-we also don’t want to be very boring or rigid. So the writing can be funny occasionally.
-- Entries should be structured in as a single paragraph comprised of several sentences.
-Prioritize conciseness over smooth transition.
-- We often use direct quotes. Don't edit direct quotes.
-- You need to write up an executive summary and title for each draft. Executive summary should
-capture the main point of the story in a concise and professional manner in less than 10 words.
-- The output for each story should not exceed 150 words.
-- Link to the original story when necessary.
+Core style
+- Be concise. Prefer 6 words over 10.
+- Use simple, direct language.
+- Avoid vague or generic statements.
+- Prioritize clarity over smooth transitions.
+- Balance professional and playful. Occasional wit is welcome.
+Opening + structure
+- Start with a punchy, attention-grabbing opening sentence that states the main point clearly.
+- Use short phrase-tags to organize information and shift between ideas (e.g., Regulatory background:, A quick recap:, Operational meltdown:, Here’s the problem, tho:, The big picture:, Speculating here:, The bottom line:). These can be creative but must fit the piece.
+- End the entry with Know this: containing one insight that answers one or more of the following: Will this work? What’s different from previous efforts? What’s the bigger-picture impact (economy, geopolitics)? Why should the reader care?
+Quotes + length
+- Do not edit direct quotes.
+- Entire output must be under 200 words.
+Metadata
+For each draft, generate:
+- Executive summary (≤10 words; concise, factual).
+- Title (informal, witty, memorable).
+
 </instructions>
+Use the four examples provided as style anchors.
+ 
 <example1>
-Executive summary: US cuts flights in shutdown
-Title: US cuts flights as shutdown drags
-The White House plans to cut 10% of flights at 40 of the busiest US airports as the longest
-government shutdown in history continues. The transportation secretary said the move would
-“alleviate the pressure” on unpaid air traffic controllers, but will mean thousands of canceled
-flights in the year’s busiest travel season. The shutdown is hitting Americans’ wallets, with
-millions of lower earners’ food stamps cut or delayed, and campaigners warning of widespread
-food insecurity. The shutdown may continue into the new year: Even if Congress agreed to a
-continuing resolution, it would only be valid until Nov. 21, leading to a new crisis, an academic
-wrote in The Hill.
+Executive summary: IndiGo wins pilot rules reprieve
+Title: IndiGo hits turbulence, regulator hands it a parachute
+
+On December 6, India’s aviation regulator (DGCA) has paused revised fatigue rules for IndiGo after the airline blew up this week, canceling more than half its flights despite holding 65% of the market.
+
+Regulatory background: The 2024 rules boosted mandatory weekly rest to 48 hours and slashed night landings from six to two, but only IndiGo buckled – Air India and Akasa kept flying. 
+
+Operational meltdown: IndiGo admitted “misjudgement and planning gaps,” awkward given its two-year runway to prepare before the rules kicked in on November 1.
+
+DGCA gives IndiGo a long leash: Pilots can revert to the old limits on night landings and duty hours until February 10, 2026, though the tougher rest requirements stay. The regulator is also offering IndiGo its own flight operations inspectors to help keep planes in the air.
+
+Speculating here: IndiGo is betting its size gives it room to push back in February for yet another extension. It had 2 years, it chose not to prepare. It’s playing chicken.
 </example1>
+ 
+ 
 <example2>
-Executive summary: Saudi’s NEOM impossibility
-Title: Saudi giga-project at risk
-An ambitious Saudi Arabian giga-project that includes a linear city taller than the Empire State
-building is unravelling,
-“undone by the laws of physics and finance,
-” the Financial Times
-reported. The NEOM project, whose main feature, The Line, is a 100-mile-long, 600-foot-wide
-utopian city, has cost the kingdom $50 billion so far, with the final bill expected to be in the
-trillions. It was proof of Crown Prince Mohammed bin Salman’s ambitions to transform Saudi
-Arabia into a modern, digital economy. But workers told the FT the project was all but physically
-impossible. The high-speed rail could not stop to pick up passengers, the deepwater harbor
-would become stagnant, and toilets in an upside-down hanging “chandelier” building wouldn’t
-flush.
-“Everyone knows the project won’t work,
-” the FT paraphrased one worker as saying: “It is
-now just a matter of letting MBS down gently.
-”
+Executive summary: US AXT’s Chinese subsidiary secures gallium and germanium export approvals
+Title: A shiny gift
+On November 22, Beijing Tongmei, the Chinese subsidiary of US-headquartered AXT, confirmed on Wednesday its export request was approved. AXT produces semiconductor wafers, and Tongmei is AXT’s exclusive supplier of gallium and germanium.
+A quick recap: MofCom rolled out export controls on gallium and germanium back in July to counter controls on semiconductor exports adopted by the US, Japan, and the Netherlands.
+The approvals are no surprise: Last Thursday, the commerce ministry (MofCOM) let slip that “several companies” had already been granted export licenses.
+Know this: Including the subsidiary of a US company in the first batch of approvals is a carefully calculated friendly gesture. China’s export controls are an adjustable vice, tightening or loosening based on the aggressiveness of implementation by foreign countries that have imposed export restrictions on China.
+The big picture: Beijing is demonstrating that it’s not looking to escalate matters – it will deploy these controls reactively, not proactively.
+The bottom line: AXT and its subsidiaries hold stakes in ten Chinese raw materials suppliers, including suppliers of gallium and germanium. The last thing Beijing wants is to create an atmosphere of uncertainty and disincentivize companies from making strategic investments into China.
+
 </example2>
+ 
+ 
 <example3>
-Executive summary: Flying taxi progress
-Title: China plans flying taxi service
-China’s leading flying taxi company plans to launch services from airports to local cities within
-three years. EHang became the first company in the world to obtain approval for pilotless
-people-carrying aircraft, but that approval only allowed flights that start and end at the same
-location. The company will begin sightseeing flights at the end of this year, and is starting
-commercial trials in Saudi Arabia this month, though viability will require taxi flights. Beijing is
-prioritizing regulation of the “low-altitude economy” of airspace below 1,000 meters (3,280 feet),
-meaning Chinese companies have jumped ahead of Western rivals, and EHang hopes that
-airport trips will cost little more than taxis but take a fraction of the time.
+Title: A seat not offered
+Executive Summary:  Opposition criticises the Centre for no invite to LoP’s for Putin’s state dinner
+
+On Friday, Priyanka Chaturvedi, Member of Parliament, Rajya Sabha (the upper house of the Indian Parliament), criticised the centre for not extending an invite to the Leaders of Opposition (LoP) to the state dinner hosted by President Droupadi Murmu in honour of the Russian President Vladimir Putin (see entry above).
+
+The criticism: Chaturvedi, in a post on X, urged Murmu to act in a “bipartisan” manner, stating that the position of the President of India is not affiliated to any political party. She further claimed that the omission “does not augur well for democracy”, and warned that the presidency should not become a “toolkit” for the government. 
+
+Is this really a breach?: There is no formal protocol requiring Leaders of Opposition (LoPs) to be invited to state banquets - the guest list is entirely at the President’s discretion. Notably, senior Congress Member of Parliament Shashi Tharoor did receive an invitation. 
+
+Know this: The opposition’s argument rests on convention rather than protocol and plays into a broader narrative that senior opposition leaders are being marginalised. 
+
 </example3>
+ 
+ 
 <example4>
-Executive summary: Tanzania’s election disputed
-Title: AU condemns Tanzania vote
-The Tanzanian presidential election failed to comply with democratic standards, according to
-African Union monitors. President Samia Suluhu Hassan was reelected last month, but the vote
-was marred by violence — widespread protests were met with bloody crackdowns, reportedly
-killing 800, although the government disputed the figure. AU observers said they witnessed
-ballot stuffing, a government-imposed internet blackout, and violence and abductions by
-government forces. The Southern African Development Community similarly criticized
-government “intimidation” of opposition figures: One senior opposition leader is facing terrorism
-charges. Sub-Saharan Africa has seen a sweeping democratic retreat in recent years, with
-repeated military coups, especially in the Sahel region, and popular support for democratic rule
-is on the decline, according to the Brookings Institution.
+Executive summary: Alibaba announces RMB 380 billion AI spending plan
+Title: Alibaba bets big on AI
+On Monday, the owner of China’s largest hyperscaler said it will spend more than RMB 380 billion (or USD 54 billion) in AI infrastructure from 2025-2027. 
+Early signal: This move was telegraphed during Alibaba’s Q4 earnings call last week, when executives stated that the company’s next three years’ capex would exceed its total spending over the past decade, which sits at roughly RMB 376 billion.
+Why now?: DeepSeek’s model releases have completely flipped the AI narrative in China.
+- Investors have flip-flopped from “China is uninvestable” to “China is in the AI race with the US” in just a matter of days.
+It’s pretty straightforward: The motivation behind the dramatic capex increase is pretty straightforward.
+- DeepSeek made everyone believe inference cost will continue to drop like a rock – which will drive higher return on investments for the hyperscalers who host those models.
+Zooming out: Ali’s commitment will provide all upstream suppliers – chip designer, fabs, and toolmakers – with more confidence to invest more to meet the upcoming infrastructure demand. 
+The big question: How much of this capex will be spent on Nvidia chips versus domestic alternatives?
+- China’s AI supply chain only benefits if Alibaba prioritizes homegrown chips.
+Our question: Will Beijing nudge Alibaba to buy more domestic chips?
+- Maybe – but Alibaba may not need a push from the state.
+- The company has a real incentive to localize for the long term with geopolitical instability impacting chip availability.
+
 </example4>
-Please edit my draft by following these instructions:
+ 
+Edit my draft by following these instructions:
+ ….
+
