@@ -208,32 +208,6 @@ def format_for_editorial_prompt(ranked):
         formatted.append("")  # spacing
     return "\n".join(formatted)
 
-
-# === Generate editorial text via OpenAI ===
-def generate_editorial_text(formatted_cluster_text: str) -> str:
-    """
-    Sends clustered story data to the editorial model prompt and returns formatted newsletter output.
-    """
-    prompt_path = "editorial_prompt.txt"
-    if not os.path.exists(prompt_path):
-        raise FileNotFoundError("editorial_prompt.txt not found. Please create it with your editorial instructions.")
-
-    with open(prompt_path, "r", encoding="utf-8") as f:
-        prompt_template = f.read()
-
-    full_prompt = prompt_template + "\n\n" + formatted_cluster_text
-
-    response = client.chat.completions.create(
-        model="gpt-5.1",
-        messages=[
-            {"role": "user", "content": full_prompt},
-        ],
-        temperature=0.4,
-    )
-
-    return response.choices[0].message.content
-
-
 # ========= MAIN =========
 def send_email(subject: str, body: str, recipients: list, attachments: Optional[List[str]] = None) -> None:
     """
@@ -380,9 +354,8 @@ def run_once():
 
     # Generate editorial newsletter draft using the clustered stories
     formatted = format_for_editorial_prompt(ranked)
-    editorial_output = generate_editorial_text(formatted)
     print("\n=== DARPAN NEWSLETTER DRAFT ===\n")
-    print(editorial_output)
+    print(formatted)
     # Email the draft to contributors
     today_str = datetime.now().strftime("%d %B %Y")
     subject = f"Darpan – India Newsletter Draft – {today_str}"
@@ -391,7 +364,7 @@ def run_once():
         "janzchng@gmail.com",
         "katrina1216@gmail.com",
     ]
-    send_email(subject, editorial_output, recipients, attachments=[raw_filename, fetched_filename])
+    send_email(subject, formatted, recipients, attachments=[raw_filename, fetched_filename])
 
 
 if __name__ == "__main__":
