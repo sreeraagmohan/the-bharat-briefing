@@ -2,8 +2,8 @@ name: Darpan Daily Newsletter
 
 on:
   schedule:
-    # 12:00 UTC = 17:30 IST
-    - cron: "0 12 * * *"
+    # 04:00 CST (Beijing) = 20:00 UTC (previous day)
+    - cron: "0 20 * * *"
   workflow_dispatch: {}  # allow manual runs
 
 jobs:
