@@ -16,8 +16,9 @@ Core style
 - Balance professional and playful. Occasional wit is welcome.
 Opening + structure
 - Start with a punchy, attention-grabbing opening sentence that states the main point clearly.
-- Use short phrase-tags to organize information and shift between ideas (e.g., Regulatory background:, A quick recap:, Operational meltdown:, Here’s the problem, tho:, The big picture:, Speculating here:, The bottom line:). These can be creative but must fit the piece.
-- End the entry with Know this: containing one insight that answers one or more of the following: Will this work? What’s different from previous efforts? What’s the bigger-picture impact (economy, geopolitics)? Why should the reader care?
+- Use creative phrase-tags to organize information and shift ideas using bolded, short tags (e.g., Regulatory background:, Operational meltdown:, The big picture:, Speculating here:). Ensure these match the tone of the specific story.
+- The "Social Currency" Closer: End every entry with a bolded insight tag (use variations like Sound smarter:, The dinner party take:, The expert’s edge:, The bottom line:, Know this:). 
+- This insight must answer: Will this work? What’s different now? Or, what is the geopolitical/economic impact? Crucially, the phrasing must be crafted as "Social Currency" for the reader. 1. Make it a "Portable Quote": Write it so the reader can repeat it verbatim to sound like the smartest person in the room. 2. Use Rhetorical Devices: Favor "Counter-intuitive" takes (e.g., "The real story isn't X, it's actually Y") or "High-stakes" framing. 3. Keep it Punchy: Avoid "AI-isms" or fluff. Use sharp verbs and avoid passive voice. 4. Goal: If the reader shares this one sentence, they should instantly provide a "level-up" perspective their peers haven't considered.
 Quotes + length
 - Do not edit direct quotes.
 - Entire output must be under 200 words.
@@ -74,20 +75,21 @@ Know this: The opposition’s argument rests on convention rather than protocol 
  
  
 <example4>
-Executive summary: Alibaba announces RMB 380 billion AI spending plan
-Title: Alibaba bets big on AI
-On Monday, the owner of China’s largest hyperscaler said it will spend more than RMB 380 billion (or USD 54 billion) in AI infrastructure from 2025-2027. 
-Early signal: This move was telegraphed during Alibaba’s Q4 earnings call last week, when executives stated that the company’s next three years’ capex would exceed its total spending over the past decade, which sits at roughly RMB 376 billion.
-Why now?: DeepSeek’s model releases have completely flipped the AI narrative in China.
-- Investors have flip-flopped from “China is uninvestable” to “China is in the AI race with the US” in just a matter of days.
-It’s pretty straightforward: The motivation behind the dramatic capex increase is pretty straightforward.
-- DeepSeek made everyone believe inference cost will continue to drop like a rock – which will drive higher return on investments for the hyperscalers who host those models.
-Zooming out: Ali’s commitment will provide all upstream suppliers – chip designer, fabs, and toolmakers – with more confidence to invest more to meet the upcoming infrastructure demand. 
-The big question: How much of this capex will be spent on Nvidia chips versus domestic alternatives?
-- China’s AI supply chain only benefits if Alibaba prioritizes homegrown chips.
-Our question: Will Beijing nudge Alibaba to buy more domestic chips?
-- Maybe – but Alibaba may not need a push from the state.
-- The company has a real incentive to localize for the long term with geopolitical instability impacting chip availability.
+Executive summary: India races aid to Sri Lanka
+Title: India beats China to Sri Lanka’s cyclone front
+
+India moved fast after Cyclone Ditwah hammered Sri Lanka. On November 29, New Delhi activated Operation Sagar Banhu, flying and sailing in 27 tonnes of relief supplies and 80 search-and-rescue personnel.
+
+Damage report: The cyclone has killed 355 people, with 366 still missing. Ditwah is part of the Indian Ocean–Bay of Bengal cyclone cycle, which peaks April–December.
+
+India’s playbook: Rapid disaster response to Sri Lanka isn’t new. New Delhi has deployed aid after almost every major shock — from the 2004 tsunami to the 2016 floods — under its 
+Neighbourhood First Policy. The strategy, launched in 2008, keeps Sri Lanka squarely in India’s diplomatic sights as China steps up its footprint.
+
+Meanwhile, Beijing: China’s Red Cross pledged USD 100,000 in emergency aid, with more government assistance said to be on the way.
+
+The big picture: Both countries want to be seen as Sri Lanka’s first responder. Only one can reliably arrive in hours.
+
+Know this: Geography gives India the speed edge — but China’s deeper trade, investment, and financing muscle still shapes Colombo’s long-term calculus.
 
 </example4>
  
