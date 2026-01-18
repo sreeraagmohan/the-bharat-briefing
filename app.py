@@ -389,7 +389,7 @@ def run_once():
         "janzchng@gmail.com",
         "katrina1216@gmail.com",
     ]
-    # send_email(subject, formatted, recipients, attachments=[raw_filename, fetched_filename])
+    send_email(subject, formatted, recipients, attachments=[raw_filename, fetched_filename])
 
 
 if __name__ == "__main__":
