@@ -235,7 +235,7 @@ def generate_editorial_text(formatted_cluster_text: str) -> str:
 # ========= MAIN =========
 def send_email(subject: str, body: str, recipients: list, attachments: Optional[List[str]] = None) -> None:
     """
-    Send the Darpan draft via Gmail SMTP to the contributor list.
+    Send the The Bharat Briefing draft via Gmail SMTP to the contributor list.
     Uses credentials from environment variables. Optionally attaches a file.
     """
     smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
@@ -277,7 +277,7 @@ def send_email(subject: str, body: str, recipients: list, attachments: Optional[
         print(f"Error sending email: {e}")
 
 def run_once():
-    print("=== Darpan: fetch + semantic cluster test run ===")
+    print("=== The Bharat Briefing: fetch + semantic cluster test run ===")
 
     items = fetch_recent_headlines()
 
@@ -287,7 +287,7 @@ def run_once():
 
     # Save fetched headlines to file (dated) — grouped and numbered by source
     date_str = datetime.now().strftime("%Y-%m-%d")
-    fetched_filename = f"darpan_fetched_headlines_{date_str}.txt"
+    fetched_filename = f"bharat_briefing_fetched_headlines_{date_str}.txt"
     # Group items by source
     source_map: Dict[str, List[Dict]] = {}
     for it in items:
@@ -371,7 +371,7 @@ def run_once():
         raw_lines.append("")
 
     raw_output_str = "\n".join(raw_lines)
-    raw_filename = f"darpan_raw_{date_str}.txt"
+    raw_filename = f"bharat_briefing_raw_{date_str}.txt"
     with open(raw_filename, "w", encoding="utf-8") as f:
         f.write(raw_output_str)
     print(f"Saved raw ranking to {raw_filename}")
@@ -379,17 +379,17 @@ def run_once():
     # Generate editorial newsletter draft using the clustered stories
     formatted = format_for_editorial_prompt(ranked)
     editorial_output = generate_editorial_text(formatted)
-    print("\n=== DARPAN NEWSLETTER DRAFT ===\n")
+    print("\n=== THE BHARAT BRIEFING NEWSLETTER DRAFT ===\n")
     print(editorial_output)
     # Email the draft to contributors
     today_str = datetime.now().strftime("%d %B %Y")
-    subject = f"Darpan – India Newsletter Draft – {today_str}"
+    subject = f"The Bharat Briefing – India Newsletter Draft – {today_str}"
     recipients = [
         "sreeraagmohan@gmail.com",
         "janzchng@gmail.com",
         "katrina1216@gmail.com",
     ]
-    send_email(subject, formatted, recipients, attachments=[raw_filename, fetched_filename])
+    send_email(subject, editorial_output, recipients, attachments=[raw_filename, fetched_filename])
 
 
 if __name__ == "__main__":
