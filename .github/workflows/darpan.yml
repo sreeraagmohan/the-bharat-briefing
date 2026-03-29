@@ -2,7 +2,7 @@ name: Darpan Daily Newsletter
 
 on:
   schedule:
-    - cron: "0 21 * * *"
+    - cron: "0 19 * * *"
       timezone: "Asia/Shanghai"
   workflow_dispatch: {}  # allow manual runs
 
