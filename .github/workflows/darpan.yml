@@ -4,7 +4,12 @@ on:
   schedule:
     - cron: "0 19 * * *"
       timezone: "Asia/Shanghai"
-  workflow_dispatch: {}  # allow manual runs
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Fetch every source and print counts only, send nothing"
+        type: boolean
+        default: false
 
 jobs:
   run-darpan:
@@ -24,6 +29,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Run tests
+        run: python test_pipeline.py
+
+      # Published issues never change, so a cached archive means only the new
+      # issue is fetched each night rather than all fourteen days.
+      - name: Restore TBB archive cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: tbb-archive-${{ github.run_id }}
+          restore-keys: |
+            tbb-archive-
+
       - name: Run Darpan script
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -32,4 +50,20 @@ jobs:
           SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
         run: |
-          python app.py
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python app.py --dry-run
+          else
+            python app.py
+          fi
+
+      # The run exits non-zero when a source could not be read at all. The
+      # email still goes out carrying the failure banner; this makes the
+      # breakage visible in the Actions log rather than only in an inbox.
+      - name: Upload run artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: darpan-run-${{ github.run_id }}
+          path: bharat_briefing_*.txt
+          if-no-files-found: warn
+          retention-days: 14

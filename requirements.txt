@@ -2,3 +2,6 @@ openai
 feedparser
 python-dotenv
 numpy
+requests
+beautifulsoup4
+lxml

@@ -1,94 +1,263 @@
 # sources.py
 """
-List of primary feeds / endpoints for Darpan.
+Source registry for Darpan.
 
-For now we prioritise:
-- Tier 1: key government / regulatory sources
-- Tier 2: major national / business / digital outlets
+Every source carries metadata the rest of the pipeline needs:
+
+  kind    Used for deduplication precedence and for the source-authority
+          dimension in docs/placement-rules.md. One of:
+            primary_gov  PIB / MEA release, gazette notification
+            regulator    RBI, SEBI and other statutory regulators
+            wire         Reuters and other wires, via search relay
+            outlet       Newspapers and digital outlets
+  weight  Editorial authority for India coverage. Higher wins ties.
+  fetcher Which fetcher in fetchers.py handles it. "rss" is the default
+          feedparser path; anything else names a bespoke fetcher.
+
+Live-verified on July 30, 2026. Findings that shaped this file:
+
+  - PIB RSS carries title and link only, with no pubDate on any item. The
+    dated listing page plus the individual release page supply the timestamp,
+    so PIB runs through the bespoke fetcher rather than the RSS path.
+  - mea.gov.in returns HTTP 403 to every path from every network tested,
+    including two independent egress points. It is unusable server-side, so
+    MEA is sourced through a Google News relay instead.
+  - reuters.com returns HTTP 401 behind bot protection, as expected. The
+    Google News relay is the working route.
+  - rbi.org.in RSS, sebi.gov.in RSS, and business-standard.com RSS all
+    returned zero items (empty feed, timeout, and HTTP 403 respectively).
+    Each is replaced with a Google News relay and the dead URL is recorded
+    below so nobody re-adds it.
 """
 
 # === Tier 1: Government & regulators ===
 
 GOVERNMENT_FEEDS = {
-    # --- Core portals & govt-wide feeds ---
-    "pib_press_releases": "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3&reg=3",
+    # PIB English release listing. Handled by the bespoke PIB fetcher, which
+    # reads the dated listing and then each release page for its timestamp.
+    # The RSS endpoint below is kept only as a fallback headline source.
+    "pib_press_releases": {
+        "url": "https://www.pib.gov.in/allRel.aspx?reg=3&lang=1",
+        "display": "Press Information Bureau",
+        "kind": "primary_gov",
+        "weight": 2.2,
+        "fetcher": "pib",
+    },
+    # MEA press releases, joint statements, and bilateral documents.
+    # Direct fetch is blocked (403), so this relays through Google News.
+    # Headline, link, and timestamp only. No body text.
+    "mea_releases": {
+        "url": (
+            "https://news.google.com/rss/search?"
+            "q=site:mea.gov.in&hl=en&gl=IN&ceid=IN:en"
+        ),
+        "display": "Ministry of External Affairs",
+        "kind": "primary_gov",
+        "weight": 2.2,
+        "fetcher": "mea",
+        "body_available": False,
+        # Google News indexes this publisher with a lag, so a strict 24 hour
+        # window reports a false failure on a normal day. Kept to 48: at 72
+        # the relay re-imported a release TBB had already published two days
+        # earlier, because the item's timestamp is the publisher's, not the
+        # date it was indexed.
+        "lookback_hours": 48,
+    },
+    # Joint statements and bilateral documents specifically. Deliverables from
+    # a state visit appear here rather than in the press release.
+    "mea_bilateral": {
+        "url": (
+            "https://news.google.com/rss/search?"
+            "q=site:mea.gov.in+(%22joint+statement%22+OR+%22bilateral%22+OR+%22MoU%22)"
+            "&hl=en&gl=IN&ceid=IN:en"
+        ),
+        "display": "MEA bilateral documents",
+        "kind": "primary_gov",
+        "weight": 2.2,
+        "fetcher": "rss",
+        "body_available": False,
+        # Google News indexes this publisher with a lag, so a strict 24 hour
+        # window reports a false failure on a normal day. Kept to 48: at 72
+        # the relay re-imported a release TBB had already published two days
+        # earlier, because the item's timestamp is the publisher's, not the
+        # date it was indexed.
+        "lookback_hours": 48,
+    },
 }
 
 REGULATOR_FEEDS = {
-    # Reserve Bank of India – press releases, speeches, etc.
-    "rbi_feed_index": "https://rbi.org.in/Scripts/rss.aspx",
-
-    # SEBI – master RSS containing PRs, circulars, orders
-    "sebi_master": "https://www.sebi.gov.in/sebirss.xml",
+    # rbi.org.in/Scripts/rss.aspx returns HTTP 200 with zero items. Relayed.
+    "rbi_press": {
+        "url": (
+            "https://news.google.com/rss/search?"
+            "q=site:rbi.org.in&hl=en&gl=IN&ceid=IN:en"
+        ),
+        "display": "Reserve Bank of India",
+        "kind": "regulator",
+        "weight": 2.0,
+        "fetcher": "rss",
+        "body_available": False,
+        # Google News indexes this publisher with a lag, so a strict 24 hour
+        # window reports a false failure on a normal day. Kept to 48: at 72
+        # the relay re-imported a release TBB had already published two days
+        # earlier, because the item's timestamp is the publisher's, not the
+        # date it was indexed.
+        "lookback_hours": 48,
+    },
+    # sebi.gov.in/sebirss.xml times out. Relayed.
+    "sebi_press": {
+        "url": (
+            "https://news.google.com/rss/search?"
+            "q=site:sebi.gov.in+(circular+OR+%22adjudication+order%22+OR+penalty+OR+regulations)"
+            "&hl=en&gl=IN&ceid=IN:en"
+        ),
+        "display": "SEBI",
+        "kind": "regulator",
+        "weight": 2.0,
+        "fetcher": "rss",
+        "body_available": False,
+        # Google News indexes this publisher with a lag, so a strict 24 hour
+        # window reports a false failure on a normal day. Kept to 48: at 72
+        # the relay re-imported a release TBB had already published two days
+        # earlier, because the item's timestamp is the publisher's, not the
+        # date it was indexed.
+        "lookback_hours": 48,
+    },
 }
 
 # === Tier 2: National English dailies (papers of record) ===
 
 NATIONAL_DAILIES_FEEDS = {
-    # The Hindu – home feed (leading paper of record)
-    "the_hindu": "https://www.thehindu.com/feeder/default.rss",
-
-    # Hindustan Times – India section feed
-    "hindustan_times": "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml",
-
-    # Indian Express – India section feed
-    "indian_express_india": "https://indianexpress.com/section/india/feed/",
-
-    # Times of India – India feed
-    "times_of_india_india": "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms",
-
-    # The Tribune
-    "the_tribune": "https://publish.tribuneindia.com/newscategory/india/feed/",
+    "the_hindu": {
+        "url": "https://www.thehindu.com/feeder/default.rss",
+        "display": "The Hindu",
+        "kind": "outlet",
+        "weight": 1.8,
+        "fetcher": "rss",
+    },
+    "hindustan_times": {
+        "url": "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml",
+        "display": "Hindustan Times",
+        "kind": "outlet",
+        "weight": 1.5,
+        "fetcher": "rss",
+    },
+    "indian_express_india": {
+        "url": "https://indianexpress.com/section/india/feed/",
+        "display": "The Indian Express",
+        "kind": "outlet",
+        "weight": 1.8,
+        "fetcher": "rss",
+    },
+    "times_of_india_india": {
+        "url": "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms",
+        "display": "The Times of India",
+        "kind": "outlet",
+        "weight": 1.6,
+        "fetcher": "rss",
+    },
+    "the_tribune": {
+        "url": "https://publish.tribuneindia.com/newscategory/india/feed/",
+        "display": "The Tribune",
+        "kind": "outlet",
+        "weight": 1.3,
+        "fetcher": "rss",
+    },
 }
 
 # === Tier 2: Business & economy ===
 
 BUSINESS_FEEDS = {
-    # Business Standard – home page top stories
-    "business_standard_index": "https://www.business-standard.com/rss/home_page_top_stories.rss",
-
-    # Livemint – news feed
-    "livemint_index": "https://www.livemint.com/rss/news",
+    # business-standard.com RSS returns HTTP 403 to server fetches. Relayed.
+    "business_standard": {
+        "url": (
+            "https://news.google.com/rss/search?"
+            "q=India+site:business-standard.com&hl=en&gl=IN&ceid=IN:en"
+        ),
+        "display": "Business Standard",
+        "kind": "outlet",
+        "weight": 1.5,
+        "fetcher": "rss",
+        "body_available": False,
+    },
+    "livemint_index": {
+        "url": "https://www.livemint.com/rss/news",
+        "display": "Livemint",
+        "kind": "outlet",
+        "weight": 1.3,
+        "fetcher": "rss",
+    },
 }
 
 # === Tier 2: Digital / TV portals ===
 
 DIGITAL_MEDIA_FEEDS = {
-    # NDTV – India news feed (confirmed live)
-    "ndtv_index": "https://feeds.feedburner.com/ndtvnews-india-news",
-
-    # India Today – India section
-    "india_today_index": "https://www.indiatoday.in/rss/1206514",
-
-    # The Wire  – BROKEN as of 2026-02: returns JS/HTML, not RSS
+    "ndtv_index": {
+        "url": "https://feeds.feedburner.com/ndtvnews-india-news",
+        "display": "NDTV",
+        "kind": "outlet",
+        "weight": 1.4,
+        "fetcher": "rss",
+    },
+    "india_today_index": {
+        "url": "https://www.indiatoday.in/rss/1206514",
+        "display": "India Today",
+        "kind": "outlet",
+        "weight": 1.4,
+        "fetcher": "rss",
+    },
+    # The Wire  - BROKEN as of 2026-02: returns JS/HTML, not RSS
     # "the_wire_main": "https://thewire.in/feed",
-
-    # Scroll.in – BROKEN as of 2026-02: returns HTML homepage, not RSS
+    # Scroll.in - BROKEN as of 2026-02: returns HTML homepage, not RSS
     # "scroll_main": "https://scroll.in/feed",
 }
 
 # === Tier 2: International outlets with strong India coverage ===
 
 INTERNATIONAL_FEEDS = {
-    # BBC – India-specific feed (confirmed live)
-    "bbc_india": "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml",
-
-    # The Guardian – India section
-    "guardian_india": "https://www.theguardian.com/world/india/rss",
-
-    # The Economist – Asia feed (covers India regularly)
-    "economist_asia": "https://www.economist.com/asia/rss.xml",
-
-    # Reuters – no official RSS since Jun 2020.
-    # Google News RSS scoped to reuters.com India stories, with query-level exclusions
-    # to drop pure business/corporate stories (earnings, IPO, Sensex, Nifty, quarterly results).
-    # Political economy (tariffs, trade policy, sanctions) passes through fine.
-    "reuters_india": "https://news.google.com/rss/search?q=India+site:reuters.com+-earnings+-quarterly+-IPO+-Sensex+-Nifty&hl=en&gl=IN&ceid=IN:en",
+    "bbc_india": {
+        "url": "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml",
+        "display": "BBC",
+        "kind": "outlet",
+        "weight": 1.3,
+        "fetcher": "rss",
+    },
+    "guardian_india": {
+        "url": "https://www.theguardian.com/world/india/rss",
+        "display": "The Guardian",
+        "kind": "outlet",
+        "weight": 1.4,
+        "fetcher": "rss",
+    },
+    "economist_asia": {
+        "url": "https://www.economist.com/asia/rss.xml",
+        "display": "The Economist",
+        "kind": "outlet",
+        "weight": 1.1,
+        "fetcher": "rss",
+    },
+    # Reuters retired public RSS and the site is bot-protected (HTTP 401).
+    # Fallback order is documented in docs/sources.md: Google News relay
+    # first, news sitemap second. The bespoke fetcher implements both.
+    # Query-level exclusions drop pure corporate stories; political economy
+    # (tariffs, trade policy, sanctions) passes through.
+    "reuters_india": {
+        "url": (
+            "https://news.google.com/rss/search?"
+            "q=India+site:reuters.com+-earnings+-quarterly+-IPO+-Sensex+-Nifty"
+            "&hl=en&gl=IN&ceid=IN:en"
+        ),
+        "display": "Reuters",
+        "kind": "wire",
+        "weight": 1.9,
+        "fetcher": "reuters",
+        "body_available": False,
+    },
 }
 
-# === Combined mapping of all feeds ===
+# === Combined registry ===
 
-ALL_FEEDS = {
+SOURCES = {
     **GOVERNMENT_FEEDS,
     **REGULATOR_FEEDS,
     **NATIONAL_DAILIES_FEEDS,
@@ -97,36 +266,35 @@ ALL_FEEDS = {
     **INTERNATIONAL_FEEDS,
 }
 
-# === Weights per feed ===
-# Higher = more editorial authority / exclusivity for India coverage.
+# Sources whose failure should not block the run but must still be reported.
+# Everything is currently treated as required; nothing is allowed to fail quietly.
+OPTIONAL_SOURCES: set = set()
 
-FEED_WEIGHTS = {
-    # Government & regulators – primary sources, highest signal
-    "pib_press_releases": 2.0,
-    "rbi_feed_index": 2.0,
-    "sebi_master": 2.0,
+# Deduplication precedence, strongest citation first. See docs/sources.md.
+KIND_PRECEDENCE = ["primary_gov", "regulator", "wire", "outlet", "aggregator"]
 
-    # National dailies
-    "the_hindu": 1.8,
-    "indian_express_india": 1.8,
-    "times_of_india_india": 1.6,
-    "hindustan_times": 1.5,
-    "the_tribune": 1.3,
-
-    # Business & economy
-    "business_standard_index": 1.5,
-    "livemint_index": 1.3,
-
-    # Digital / TV portals
-    "ndtv_index": 1.4,
-    "india_today_index": 1.4,
-
-    # International
-    "reuters_india": 1.9,   # high: Reuters exclusives justify it; biz stories filtered below
-    "bbc_india": 1.3,
-    "guardian_india": 1.4,
-    "economist_asia": 1.1,
+# Source-authority scores feeding dimension 5 of docs/placement-rules.md.
+KIND_AUTHORITY = {
+    "primary_gov": 4,
+    "regulator": 4,
+    "wire": 3,
+    "outlet": 2,
+    "aggregator": 0,
 }
 
-# Map URL → weight for quick lookup in app.py
-URL_TO_WEIGHT = {url: FEED_WEIGHTS.get(name, 1.0) for name, url in ALL_FEEDS.items()}
+# Endpoints verified dead. Kept so they are not reintroduced from memory.
+KNOWN_DEAD_ENDPOINTS = {
+    "https://rbi.org.in/Scripts/rss.aspx": "HTTP 200, zero items (2026-07-30)",
+    "https://www.sebi.gov.in/sebirss.xml": "read timeout (2026-07-30)",
+    "https://www.business-standard.com/rss/home_page_top_stories.rss": "HTTP 403 (2026-07-30)",
+    "https://www.mea.gov.in/press-releases.htm": "HTTP 403 from all networks (2026-07-30)",
+    "https://www.reuters.com/world/india/": "HTTP 401 bot protection (2026-07-30)",
+    "https://thewire.in/feed": "returns HTML, not RSS (2026-02)",
+    "https://scroll.in/feed": "returns HTML, not RSS (2026-02)",
+}
+
+# === Backwards-compatible exports ===
+
+ALL_FEEDS = {name: meta["url"] for name, meta in SOURCES.items()}
+FEED_WEIGHTS = {name: meta["weight"] for name, meta in SOURCES.items()}
+URL_TO_WEIGHT = {meta["url"]: meta["weight"] for meta in SOURCES.values()}
