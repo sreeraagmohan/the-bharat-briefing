@@ -135,11 +135,30 @@ GOVERNMENT_RELEASE_BELOW_FLOOR_PLACEMENT = "fold"
 # ========= Parliamentary written answers =========
 # PIB carries ministers' written replies to Parliament through the same feed as
 # real announcements. They read as substantial because they are dense with
-# figures, but a reply usually restates a scheme already running. They cannot
-# lead unless the reply itself discloses something genuinely new, which the
-# model is asked to judge.
+# figures, but a reply is an account of a scheme already running, not an
+# announcement. Nothing happens on the day a reply is tabled.
+#
+# The failure this fixes: a reply describing the Shipbuilding Financial
+# Assistance Scheme, launched a year earlier, with guidelines issued in
+# December 2025 and fund-manager appointment in February 2026, opened the
+# 04 August 2026 issue at 33 of 38. Every figure in it was already public.
+#
+# The previous version of this gate was conditional: a reply could lead as long
+# as the model set new_disclosure true. That boolean was the wrong question. A
+# reply is dense with figures the model has not personally seen before, so it
+# reads them as disclosures and answers true almost every time.
+#
+# So the cap is now unconditional. A written reply can never lead, whatever it
+# scores, because the concrete deliverable belongs to the scheme it describes
+# and not to the reply. To keep even an AITN slot the reply has to announce
+# something itself: a decision taken, an instrument issued, or a figure
+# published for the first time on the day of the reply. The model is asked to
+# NAME that thing rather than to answer yes or no, and an unnamed one folds.
+# Naming is a far more stable judgement than a boolean: there is either a
+# sentence to quote or there is not.
 
 PARLIAMENTARY_REPLY_MAX_PLACEMENT = "aitn"
+PARLIAMENTARY_REPLY_NO_NEWS_PLACEMENT = "fold"
 
 # ========= Private investment =========
 # A company announcing an India investment is a story only when the number is
@@ -164,14 +183,25 @@ SINGLE_COMPANY_DISPUTE_PLACEMENT = "skip"
 NONBINDING_MOU_PLACEMENT = "skip"
 
 # ========= India nexus =========
-# TBB is a briefing on India. A foreign story runs only where it has a concrete
-# consequence for India: US strikes on Iran matter through crude, shipping, and
-# the Gulf diaspora; an Australian regulator suing Telegram does not, however
-# newsworthy it is elsewhere.
+# TBB is a briefing on India. A foreign story runs only where India is a party
+# to what happened.
+#
+# The test used to be "a concrete consequence for India", illustrated with US
+# strikes on Iran mattering through crude, shipping, and the Gulf diaspora.
+# That illustration swallowed the rule. Almost any event abroad has a chain of
+# reasoning ending at India, so the model found one every time: "Iran seeks
+# tighter control of Hormuz shipping lanes" and "the US has used virtually all
+# its long-range missiles" both cleared the gate on the 04 August 2026 issue,
+# on crude flows and Gulf shipping respectively, and neither mentions India.
+#
+# The test is now participation rather than consequence. India, an Indian
+# institution, an Indian company, Indian nationals, or Indian territory has to
+# appear in the event itself, not in the reasoning about it. This deliberately
+# excludes the wider West Asia war, oil-price moves, and foreign defence
+# stocks, none of which are India stories until India acts or is acted upon.
 #
 # This is a judgement, so the model makes it and the gate is applied here. A
-# story with no India consequence is capped at the placement below whatever
-# it scored.
+# story with no India nexus is skipped whatever it scored.
 
 REQUIRE_INDIA_NEXUS = True
 NO_NEXUS_PLACEMENT = "skip"
@@ -293,8 +323,10 @@ RECENCY_WEIGHT = 2.0          # decays across the lookback window
 
 # ========= Output shaping =========
 
-# How many stories to carry into the drafting step.
-MAX_LEADS_DRAFTED = 4
+# How many stories to carry into the drafting step. Anything that clears a
+# threshold beyond these caps is listed in the nightly email under SELECTED BUT
+# NOT DRAFTED, so raising or lowering them is visible in the next issue.
+MAX_LEADS_DRAFTED = 5
 MAX_AITN_DRAFTED = 8
 
 # Leads are ranked against each other by these keys in order, per

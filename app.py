@@ -35,7 +35,7 @@ from openai import OpenAI
 
 from archive import ARCHIVE_STATUS, load_prior_coverage
 from dedupe import deduplicate, filter_out_of_scope
-from drafting import generate_draft
+from drafting import generate_draft, select_for_drafting
 from fetchers import fetch_all
 from ranker import (
     PLACEMENT_LABELS,
@@ -150,23 +150,68 @@ def render_scope_filter(dropped: List) -> str:
     return "\n".join(lines)
 
 
-def render_ranked_output(grouped: Dict[str, List], merge_log: List) -> str:
+def render_ranked_output(
+    drafted: Dict[str, List],
+    grouped: Dict[str, List],
+    merge_log: List,
+    will_draft: bool = True,
+) -> str:
     """
-    The ranked list, grouped by placement: leads first, then AITN, then fold
-    and skip collapsed under their own heading.
+    The ranked list, grouped by placement: leads first, then AITN, then the
+    stories that cleared a threshold without being drafted, then fold and skip
+    collapsed under their own heading.
+
+    The lead and AITN sections carry exactly the stories the draft above them
+    was written from. Ranking routinely returns three times as many leads as
+    the issue has room for, and listing all of them under a heading the editor
+    reads as "today's leads" meant reconciling two lists by hand to find which
+    ones had copy.
     """
     lines: List[str] = ["RANKED STORIES", "=" * 60]
+    lines.append(
+        "The lead and Also in the News sections below are the stories drafted "
+        "above, in the order they were written."
+        if will_draft else
+        "The lead and Also in the News sections below are the stories that "
+        "would have been drafted. No drafting ran for this output."
+    )
 
     for placement in PLACEMENT_ORDER:
-        entries = grouped.get(placement, [])
         if placement in ("fold", "skip"):
             continue
+        entries = drafted.get(placement, [])
         lines.append("")
         lines.append(f"--- {PLACEMENT_LABELS[placement].upper()} ({len(entries)}) ---")
         if not entries:
             lines.append("  (none)")
         for index, scored in enumerate(entries, start=1):
             lines.append(f"{index}. {render_scorecard(scored)}")
+            lines.append("")
+
+    # Everything that cleared a threshold and still did not make the issue.
+    # Shown, because a story that scored 30 and was never written is a fact the
+    # editor needs, and because it is the signal that the caps are set wrong.
+    overflow = [
+        (placement, scored)
+        for placement in ("lead", "aitn")
+        for scored in grouped.get(placement, [])[len(drafted.get(placement, [])):]
+    ]
+    if overflow:
+        lines.append("")
+        lines.append(f"--- SELECTED BUT NOT DRAFTED ({len(overflow)}) ---")
+        lines.append(
+            "These cleared their placement threshold and were cut by the "
+            "MAX_LEADS_DRAFTED and MAX_AITN_DRAFTED caps in rubric.py. "
+            "No copy was written for them."
+        )
+        lines.append("")
+        for index, (placement, scored) in enumerate(overflow, start=1):
+            lines.append(
+                f"{index}. [{PLACEMENT_LABELS[placement]}] {scored.title}"
+            )
+            lines.append(f"   Score {scored.total}  Why: {scored.reason}")
+            if scored.canonical_url:
+                lines.append(f"   {scored.canonical_url}")
             lines.append("")
 
     if SHOW_REJECTED:
@@ -461,7 +506,14 @@ def run(
     results = rank(stories, client, prior_issues=prior_issues)
     grouped = group_by_placement(results)
 
-    ranked_output = render_ranked_output(grouped, merge_log) + cut_note
+    # Settled here rather than inside the drafting step, so the ranked list and
+    # the draft are the same set of stories in the same order.
+    drafted = select_for_drafting(grouped)
+
+    will_draft = draft and target_date is None
+    ranked_output = render_ranked_output(
+        drafted, grouped, merge_log, will_draft=will_draft
+    ) + cut_note
     print("\n" + ranked_output)
 
     if target_date is not None:
@@ -487,7 +539,7 @@ def run(
     draft_text = "Drafting skipped (--no-draft)."
     if draft:
         print("\n--- Drafting selected stories against docs/editorial-prompt.md ---")
-        draft_text = generate_draft(grouped, client)
+        draft_text = generate_draft(drafted, client)
         print("\n=== THE BHARAT BRIEFING NEWSLETTER DRAFT ===\n")
         print(draft_text)
 

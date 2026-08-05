@@ -54,6 +54,25 @@ Do not re-derive these from memory. They cost a morning to establish.
   cloud runner or a VPN, and loads normally from an ordinary connection. The
   MEA fetcher tries direct first and falls back to a Google News relay, so it
   works locally and degrades in CI rather than failing.
+- **indianexpress.com and thehindu.com block by network too, in opposite
+  directions.** Verified August 5, 2026 after Indian Express broke the
+  August 4 issue. On that CI run Indian Express returned zero and The Hindu
+  read directly at 60 items; from a development machine the next day the two
+  swap, with Indian Express at 200 items and The Hindu returning Cloudflare's
+  "Just a moment..." as HTTP 403 on every attempt. Identical headers both
+  sides, so it is the network and not the request, and there is no single
+  network on which every source works.
+
+  Any RSS source can declare a `relay_url` in the registry to get direct-first,
+  relay-second behaviour. Do not skip the direct route because the relay is
+  easier: a relay halves the item count, lags a day or more, carries no body
+  text, and yields Google News URLs that cannot be resolved server-side. The
+  fallback fires only when direct is unreadable, so in CI it costs nothing.
+
+  Do not test a block by header tinkering alone; both of these ignore Accept,
+  User-Agent, and a full navigation header set. Change the network instead.
+  The Indian Express feed carries no body text on either route; its `summary`
+  and `content` elements are present and empty on every item.
 - **PIB no longer carries MEA releases.** Ministry filter id 4 returns zero
   while Defence returns dozens. There is no primary route that works everywhere.
 - **Google News relay URLs cannot be resolved server-side.** The base64 payload

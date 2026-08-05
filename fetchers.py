@@ -132,13 +132,69 @@ def _clean(text: str) -> str:
 
 # ========= Generic RSS fetcher =========
 
+# A relayed feed is indexed a day or more behind its publisher, so holding a
+# fallback to the same window as the direct feed drops real stories and reports
+# a false empty. The registry widens the standing relays with `lookback_hours`;
+# a fallback is decided mid-run, after the cutoff has been fixed, so it widens
+# its own here by the same margin.
+RELAY_FALLBACK_EXTRA_HOURS = 24
+
+
 def fetch_rss(source_key: str, meta: Dict, cutoff: datetime) -> Tuple[List[Dict], FetchReport]:
-    """Standard feedparser path. Used by most outlets and the Google News relays."""
-    report = FetchReport(source_key=source_key, display=meta["display"], route=meta["url"])
+    """
+    Standard feedparser path. Used by most outlets and the Google News relays.
+
+    Where the registry gives a source a `relay_url`, the direct feed is tried
+    first and the relay is used only if the direct feed cannot be read at all.
+    Some publishers serve their feed normally to an ordinary connection and
+    return HTTP 403 to a datacentre IP, so the nightly job fails in GitHub
+    Actions while the same URL works from a laptop. Direct is always preferred:
+    it carries real article URLs and several times the item count, while a
+    relay gives headline and link only, lags the publisher by a day or more,
+    and its links are Google News redirects that do not resolve server-side.
+    """
+    candidates, report = _read_feed(
+        source_key, meta, cutoff,
+        url=meta["url"],
+        route=meta["url"],
+        body_available=meta.get("body_available", True),
+    )
+
+    relay_url = meta.get("relay_url")
+    if not relay_url or not report.broken:
+        return candidates, report
+
+    blocked_reason = report.error or "returned zero entries"
+    relayed, relay_report = _read_feed(
+        source_key, meta,
+        cutoff - timedelta(hours=RELAY_FALLBACK_EXTRA_HOURS),
+        url=relay_url,
+        route="fallback: Google News relay (direct feed unreachable)",
+        body_available=False,
+    )
+    relay_report.error = (
+        f"direct feed unavailable from this network ({blocked_reason}); "
+        f"relayed instead, headline and link only, window widened "
+        f"{RELAY_FALLBACK_EXTRA_HOURS}h for the relay's indexing lag"
+        + (f". RELAY ALSO FAILED: {relay_report.error}" if relay_report.broken else "")
+    )
+    return relayed, relay_report
+
+
+def _read_feed(
+    source_key: str,
+    meta: Dict,
+    cutoff: datetime,
+    url: str,
+    route: str,
+    body_available: bool,
+) -> Tuple[List[Dict], FetchReport]:
+    """One feed fetch, windowed to the cutoff."""
+    report = FetchReport(source_key=source_key, display=meta["display"], route=route)
     candidates: List[Dict] = []
 
     try:
-        resp = _session().get(meta["url"], timeout=REQUEST_TIMEOUT)
+        resp = _session().get(url, timeout=REQUEST_TIMEOUT)
         feed = feedparser.parse(resp.content)
     except Exception as exc:
         report.error = f"{type(exc).__name__}: {exc}"
@@ -158,12 +214,12 @@ def fetch_rss(source_key: str, meta: Dict, cutoff: datetime) -> Tuple[List[Dict]
             continue
         if published < cutoff:
             continue
-        title = _clean(entry.get("title", ""))
+        title = _strip_relay_suffix(_clean(entry.get("title", "")), meta["display"])
         if not title:
             continue
         candidates.append(
             {
-                "title": _strip_relay_suffix(title, meta["display"]),
+                "title": title,
                 "link": entry.get("link"),
                 "source": meta["display"],
                 "source_key": source_key,
@@ -171,7 +227,7 @@ def fetch_rss(source_key: str, meta: Dict, cutoff: datetime) -> Tuple[List[Dict]
                 "published": published,
                 "weight": meta["weight"],
                 "body": _clean(BeautifulSoup(str(entry.get("summary", "")), "lxml").get_text(" "))
-                if meta.get("body_available", True)
+                if body_available
                 else "",
                 "primary_url": _relay_primary_url(entry, meta),
             }
@@ -193,8 +249,15 @@ def fetch_rss(source_key: str, meta: Dict, cutoff: datetime) -> Tuple[List[Dict]
 
 
 def _strip_relay_suffix(title: str, display: str) -> str:
-    """Google News appends ' - Publisher' to every headline. Drop it."""
-    return re.sub(r"\s+-\s+[^-]{2,40}$", "", title).strip() or title
+    """
+    Google News appends " - Publisher" to every headline. Drop it.
+
+    An entry whose upstream title is empty reaches the relay as the suffix on
+    its own, "- The Hindu", which is a publisher name and not a headline.
+    Returning empty makes the caller skip the entry, rather than spending a
+    scoring slot on it and printing it in the briefing as a story.
+    """
+    return re.sub(r"\s*-\s+[^-]{2,40}$", "", title or "").strip()
 
 
 def _relay_primary_url(entry, meta: Dict) -> Optional[str]:

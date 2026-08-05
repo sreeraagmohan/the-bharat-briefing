@@ -23,11 +23,19 @@ from dedupe import (
     _choose_primary,
 )
 from archive import _trim_recommendations, issue_story_clauses
-from drafting import sanitise_links
+from drafting import sanitise_links, select_for_drafting
 from house_style import enforce as enforce_house_style, expand_acronyms
-from fetchers import _parse_pib_timestamp
-from ranker import Scored, _apply_gates, _source_authority
-from rubric import MAX_TOTAL
+from fetchers import FetchReport, PARLIAMENTARY_REPLY_RE, _parse_pib_timestamp
+from sources import SOURCES
+from ranker import (
+    Scored,
+    _apply_gates,
+    _source_authority,
+    apply_overrides,
+    is_government_release,
+    is_parliamentary_reply,
+)
+from rubric import MAX_AITN_DRAFTED, MAX_LEADS_DRAFTED, MAX_TOTAL
 
 FAILURES = []
 
@@ -261,6 +269,16 @@ def test_link_sanitiser():
     check("reports what it removed", len(stripped), 2)
 
 
+def story_of(kinds, reply=False):
+    """A Story whose only interesting property is its source kinds."""
+    sources = []
+    for kind in kinds:
+        item = candidate("t", kind=kind)
+        item["parliamentary_reply"] = reply
+        sources.append(item)
+    return Story(title="t", published=datetime.now(timezone.utc), sources=sources)
+
+
 def test_government_release_floor():
     """
     A government release must announce a firm decision to keep an AITN slot,
@@ -271,15 +289,13 @@ def test_government_release_floor():
     print("\ngovernment release deliverable floor")
     from rubric import GOVERNMENT_RELEASE_AITN_DELIVERABLE_FLOOR as FLOOR
 
-    def is_gov(kinds):
-        return bool(kinds & {"primary_gov", "regulator"}) and not (kinds & {"outlet", "wire"})
-
-    check("PIB-only counts as a government release", is_gov({"primary_gov"}), True)
-    check("regulator counts", is_gov({"regulator"}), True)
+    check("PIB-only counts as a government release",
+          is_government_release(story_of(["primary_gov"])), True)
+    check("regulator counts", is_government_release(story_of(["regulator"])), True)
     check("PIB corroborated by a newspaper does not",
-          is_gov({"primary_gov", "outlet"}), False)
-    check("newspaper alone does not", is_gov({"outlet"}), False)
-    check("wire alone does not", is_gov({"wire"}), False)
+          is_government_release(story_of(["primary_gov", "outlet"])), False)
+    check("newspaper alone does not", is_government_release(story_of(["outlet"])), False)
+    check("wire alone does not", is_government_release(story_of(["wire"])), False)
 
     # The two releases the editor questioned, and the one that should survive.
     check("promotional consolidation (deliverable 3) is below the floor",
@@ -287,6 +303,119 @@ def test_government_release_floor():
     check("parliamentary restatement (deliverable 5) is below the floor",
           5 < FLOOR, True)
     check("scheme approval (deliverable 7) clears the floor", 7 >= FLOOR, True)
+
+
+def test_parliamentary_reply():
+    """
+    The 04 August 2026 failure: a written reply describing the Shipbuilding
+    Financial Assistance Scheme, launched a year earlier, opened the issue at
+    33 of 38. A reply can never lead, and it holds an AITN slot only where it
+    names something announced on the day.
+    """
+    print("\nparliamentary written replies")
+
+    check("PIB closing formula is detected",
+          bool(PARLIAMENTARY_REPLY_RE.search(
+              "This information was given by the Minister of State in a written "
+              "reply in the Rajya Sabha today.")), True)
+    check("an ordinary release is not a reply",
+          bool(PARLIAMENTARY_REPLY_RE.search(
+              "The Cabinet today approved the scheme.")), False)
+    check("the flag reaches the story",
+          is_parliamentary_reply(story_of(["primary_gov"], reply=True)), True)
+
+    # The shipbuilding reply, scored exactly as it was on the night.
+    shipbuilding = make_scored(deliverable=7, forward_significance=7,
+                               audience_relevance=6, sound_smarter=6,
+                               source_authority=4, novelty=3)
+    _apply_gates(shipbuilding)
+    check("it still scores into the lead band on arithmetic",
+          shipbuilding.placement, "lead")
+    apply_overrides(shipbuilding, {"announces_today": ""},
+                    is_reply=True, is_government=True)
+    check("a reply announcing nothing folds", shipbuilding.placement, "fold")
+    check("the demotion is recorded", bool(shipbuilding.overrides_applied), True)
+
+    # A reply cannot lead even when it does announce something, because the
+    # deliverable belongs to the scheme rather than to the reply.
+    with_news = make_scored(deliverable=7, forward_significance=7,
+                            audience_relevance=6, sound_smarter=6,
+                            source_authority=4, novelty=3)
+    _apply_gates(with_news)
+    apply_overrides(with_news, {"announces_today": "SBFAS guidelines notified"},
+                    is_reply=True, is_government=True)
+    check("a reply that does announce something is capped at AITN",
+          with_news.placement, "aitn")
+    check("what it announced is carried into the reason",
+          "SBFAS guidelines notified" in with_news.reason, True)
+
+    # A real announcement through the same PIB feed is untouched.
+    cabinet = make_scored(deliverable=8, forward_significance=7,
+                          audience_relevance=6, sound_smarter=5,
+                          source_authority=4, novelty=3)
+    _apply_gates(cabinet)
+    apply_overrides(cabinet, {"announces_today": "Cabinet approves the scheme"},
+                    is_reply=False, is_government=True)
+    check("a Cabinet approval still leads", cabinet.placement, "lead")
+
+
+def test_india_nexus():
+    """
+    Two stories that ran on 04 August 2026 with no mention of India: Iran
+    seeking control of Hormuz, and the United States running down its missile
+    stocks. Both cleared the old gate on second-order reasoning about crude
+    and Gulf shipping.
+    """
+    print("\nIndia nexus")
+
+    hormuz = make_scored(deliverable=3, forward_significance=6,
+                         audience_relevance=5, sound_smarter=4,
+                         source_authority=3, novelty=3)
+    _apply_gates(hormuz)
+    check("it scores into AITN on arithmetic", hormuz.placement, "aitn")
+    apply_overrides(hormuz, {"india_nexus": False, "announces_today": ""})
+    check("no India nexus skips", hormuz.placement, "skip")
+    check("the demotion is recorded", bool(hormuz.overrides_applied), True)
+
+    # India named in the event survives on the same numbers.
+    tariffs = make_scored(deliverable=3, forward_significance=6,
+                          audience_relevance=5, sound_smarter=4,
+                          source_authority=3, novelty=3)
+    _apply_gates(tariffs)
+    apply_overrides(tariffs, {"india_nexus": True, "announces_today": ""})
+    check("a story India is party to survives", tariffs.placement, "aitn")
+
+    # A batch the model failed to score returns no judgement at all. That must
+    # not read as "no nexus" and silently empty the issue.
+    unscored = make_scored()
+    _apply_gates(unscored)
+    apply_overrides(unscored, {})
+    check("an unscored story is not skipped for want of a nexus",
+          unscored.placement, "lead")
+
+
+def test_drafted_selection():
+    """
+    The ranked list in the email shows the stories that were drafted. Both
+    lists come from select_for_drafting, so they cannot drift apart.
+    """
+    print("\ndrafted selection")
+    grouped = {
+        "lead": [make_scored() for _ in range(MAX_LEADS_DRAFTED + 6)],
+        "aitn": [make_scored() for _ in range(MAX_AITN_DRAFTED + 4)],
+        "fold": [make_scored()],
+        "skip": [make_scored()],
+    }
+    drafted = select_for_drafting(grouped)
+    check("leads are capped", len(drafted["lead"]), MAX_LEADS_DRAFTED)
+    check("AITN is capped", len(drafted["aitn"]), MAX_AITN_DRAFTED)
+    check("order is preserved", drafted["lead"][0] is grouped["lead"][0], True)
+    check("fold is never drafted", "fold" in drafted, False)
+
+    short = {"lead": [make_scored()], "aitn": []}
+    check("a short day is not padded", len(select_for_drafting(short)["lead"]), 1)
+    check("an empty placement stays empty",
+          select_for_drafting(short)["aitn"], [])
 
 
 def test_relevance_floor():
@@ -323,6 +452,121 @@ def test_relevance_floor():
                                source_authority=4, novelty=3)
     _apply_gates(railway_yard)
     check("routine single-site public works skip", railway_yard.placement, "skip")
+
+
+def test_relay_fallback():
+    """
+    A publisher that blocks datacentre traffic reads fine here and 403s from
+    CI, so the fallback can never be exercised on the machine it is written on.
+    The fetch itself is stubbed and the routing is checked instead: direct is
+    used whenever it works, the relay only when direct is unreadable, and the
+    relay is never reached by a source that has not declared one.
+    """
+    print("\nrelay fallback routing")
+    import fetchers
+
+    meta = dict(SOURCES["indian_express_india"])
+    check("The Indian Express declares a relay", bool(meta.get("relay_url")), True)
+    check("its direct URL is the publisher's own",
+          meta["url"].startswith("https://indianexpress.com"), True)
+
+    calls = []
+    original = fetchers._read_feed
+
+    def stub(direct_ok):
+        def _read_feed(source_key, meta, cutoff, url, route, body_available):
+            calls.append(url)
+            report = FetchReport(source_key=source_key, display=meta["display"], route=route)
+            readable = direct_ok or "news.google.com" in url
+            if not readable:
+                report.error = "feed parsed but returned zero entries (HTTP 403)"
+                return [], report
+            report.raw_count = report.count = 3
+            report.ok = True
+            return [candidate("t") for _ in range(3)], report
+        return _read_feed
+
+    cutoff = datetime(2026, 8, 4, tzinfo=timezone.utc)
+    try:
+        # Direct works: the relay must not be touched.
+        fetchers._read_feed = stub(direct_ok=True)
+        calls.clear()
+        items, report = fetchers.fetch_rss("indian_express_india", meta, cutoff)
+        check("direct feed is used when it works", len(calls), 1)
+        check("the relay is not fetched", any("news.google" in u for u in calls), False)
+        check("items come back", len(items), 3)
+
+        # Direct 403s: fall back, and say so.
+        fetchers._read_feed = stub(direct_ok=False)
+        calls.clear()
+        items, report = fetchers.fetch_rss("indian_express_india", meta, cutoff)
+        check("direct is tried first", "indianexpress.com" in calls[0], True)
+        check("the relay is tried second", "news.google.com" in calls[1], True)
+        check("the fallback recovers items", len(items), 3)
+        check("the source is no longer broken", report.broken, False)
+        check("the report names the relay", "relay" in report.route.lower(), True)
+        check("the report carries the direct failure", "403" in report.error, True)
+
+        # A source with no relay stays broken rather than silently going quiet.
+        no_relay = {k: v for k, v in meta.items() if k != "relay_url"}
+        calls.clear()
+        items, report = fetchers.fetch_rss("indian_express_india", no_relay, cutoff)
+        check("a source without a relay is not rerouted", len(calls), 1)
+        check("and it reports as broken", report.broken, True)
+    finally:
+        fetchers._read_feed = original
+
+
+def test_relay_suffix():
+    print("\nrelay headline suffix")
+    from fetchers import _strip_relay_suffix as strip
+
+    check("publisher suffix removed",
+          strip("Six killed in Sri Lanka floods - The Hindu", "The Hindu"),
+          "Six killed in Sri Lanka floods")
+    # An entry with no upstream title arrives as the suffix alone. It must not
+    # reach the scorer as a story called "The Hindu".
+    check("a suffix-only headline is dropped", strip("- The Hindu", "The Hindu"), "")
+    check("a direct headline is untouched",
+          strip("Cabinet clears three chemical parks", "The Hindu"),
+          "Cabinet clears three chemical parks")
+    check("a hyphenated word is not treated as a suffix",
+          strip("Supreme Court bars post-facto clearances", "The Hindu"),
+          "Supreme Court bars post-facto clearances")
+
+
+def test_relay_fallback_window():
+    """The relay lags its publisher, so the fallback widens its own window."""
+    print("\nrelay fallback window")
+    import fetchers
+
+    seen = {}
+    original = fetchers._read_feed
+
+    def _read_feed(source_key, meta, cutoff, url, route, body_available):
+        seen[url] = (cutoff, body_available)
+        report = FetchReport(source_key=source_key, display=meta["display"], route=route)
+        if "news.google.com" not in url:
+            report.error = "HTTP 403"
+            return [], report
+        report.raw_count = report.count = 1
+        report.ok = True
+        return [candidate("t")], report
+
+    cutoff = datetime(2026, 8, 4, tzinfo=timezone.utc)
+    meta = dict(SOURCES["indian_express_india"])
+    try:
+        fetchers._read_feed = _read_feed
+        fetchers.fetch_rss("indian_express_india", meta, cutoff)
+        direct_cutoff, _ = seen[meta["url"]]
+        relay_cutoff, relay_body = seen[meta["relay_url"]]
+        check("the direct feed uses the run's cutoff", direct_cutoff, cutoff)
+        check("the relay reaches further back",
+              (direct_cutoff - relay_cutoff).total_seconds() / 3600,
+              fetchers.RELAY_FALLBACK_EXTRA_HOURS)
+        check("the relay is not asked for body text", relay_body, False)
+    finally:
+        fetchers._read_feed = original
 
 
 def test_house_style():
@@ -372,6 +616,12 @@ if __name__ == "__main__":
     test_issue_clauses()
     test_link_sanitiser()
     test_government_release_floor()
+    test_parliamentary_reply()
+    test_india_nexus()
+    test_drafted_selection()
+    test_relay_fallback()
+    test_relay_suffix()
+    test_relay_fallback_window()
     test_relevance_floor()
     test_house_style()
     test_rubric_totals()

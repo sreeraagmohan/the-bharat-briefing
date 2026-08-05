@@ -72,6 +72,37 @@ These sources cannot be fetched directly. Do not build on them.
 Beehiiv archive pages fetch cleanly and are reliable for checking prior TBB
 coverage.
 
+## Sources that block only datacentre traffic
+
+A separate failure from the blockers above, and the more dangerous one, because
+it does not reproduce while you are working on it. These publishers serve their
+feed normally to an ordinary connection and return HTTP 403 to a cloud runner,
+so the source reads fine from a laptop and comes back broken from GitHub
+Actions. Verified with identical headers on both sides: it is the network the
+request comes from, not the request.
+
+- `mea.gov.in`: every path. Handled by the bespoke MEA fetcher.
+- `indianexpress.com`: the section feeds. Zero items from CI on 04 August 2026,
+  which broke that issue; 200 items from a development machine the next day.
+- `thehindu.com`: every feed path, behind a Cloudflare challenge. The exact
+  reverse, and the reason this is a general mechanism rather than a patch for
+  one source. It read directly at 60 items on the same CI run that Indian
+  Express failed, and returns HTTP 403 from a machine where Indian Express
+  works. There is no one network on which every source resolves.
+
+The pattern for these is direct first, relay second. Give the source a
+`relay_url` in the registry alongside its `url` and the generic RSS fetcher
+tries the publisher directly, falling back to the Google News relay only when
+the direct feed cannot be read at all. The run then works locally at full
+quality and degrades in continuous integration rather than failing.
+
+Never make the relay the only route while the direct feed works from somewhere.
+A relay costs real quality: roughly half the item count, an indexing lag of a
+day or more, no body text, and Google News redirect URLs that cannot be
+resolved server-side and so make poor citations. The fallback widens its own
+lookback window by 24 hours to cover the lag, and says in the source report
+that it was used.
+
 ---
 
 ## Deduplication

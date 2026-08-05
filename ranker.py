@@ -45,6 +45,7 @@ from rubric import (
     NONBINDING_MOU_PLACEMENT,
     SINGLE_COMPANY_DISPUTE_PLACEMENT,
     PARLIAMENTARY_REPLY_MAX_PLACEMENT,
+    PARLIAMENTARY_REPLY_NO_NEWS_PLACEMENT,
     PRIVATE_INVESTMENT_LEAD_FLOOR_USD_M,
     PRIVATE_INVESTMENT_MAX_PLACEMENT,
     PLACEMENT_THRESHOLDS,
@@ -155,6 +156,16 @@ Score these dimensions independently.
    0:    process language only. Talks about talks, a committee constituted, a
          delegation departing.
 
+   SCORE THE DOCUMENT, NOT THE SCHEME IT DESCRIBES. Where a release reports on
+   something rather than deciding something, the deliverable belongs to the
+   thing reported, not to the release, and the release scores 1 or 2. This is
+   the single most common way a nothing-happened item scores like news: a
+   minister's written reply to Parliament recites a scheme's outlay, its
+   guidelines, its fund manager, and its approved sites, and every one of those
+   was decided months earlier. The reply decided nothing, so it scores 1 or 2
+   however large the numbers in it are. Ask what changed on the day of the
+   document. If the answer is that a question was answered, that is a 1.
+
 2. forward_significance (0 to 8) Does this change something the reader will meet
    again?
    7-8: alters the operating environment for a sector, corridor, or bilateral
@@ -223,12 +234,27 @@ Score these dimensions independently.
              changed.
 
 Also return:
-   new_disclosure true only if this discloses something NOT previously
-                  announced: a new figure, decision, date, or instrument. Set
-                  it false for a restatement of an existing scheme, however
-                  detailed. Judge this strictly for ministers' written replies
-                  to Parliament, which are dense with figures and usually
-                  announce nothing.
+   announces_today
+                  A SHORT PHRASE naming the one thing this item announces for
+                  the first time today, or an EMPTY STRING if it announces
+                  nothing new. Do not answer with a summary of the item. Name
+                  the new instrument, decision, appointment, date, or figure
+                  and nothing else, for example "SBFAS guidelines notified" or
+                  "SBI Ventures appointed fund manager".
+
+                  This matters most for ministers' written replies to
+                  Parliament. A reply recites a scheme that already exists.
+                  Its outlay was set when the scheme was approved, its
+                  guidelines were issued on the date the reply itself gives,
+                  its clusters were approved at an earlier meeting. NONE of
+                  that is announced today, so the honest answer for almost
+                  every written reply is an empty string. Return a phrase only
+                  where the reply states that something has been decided,
+                  issued, appointed, or published NOW, on the day of the
+                  reply. A figure you personally had not seen before is not a
+                  new announcement. If you find yourself writing "discloses",
+                  "reveals", or "provides details of", the answer is the empty
+                  string.
    single_company_dispute
                   true if this is one company's own legal or regulatory
                   dispute and the only party affected is that company. False
@@ -242,15 +268,38 @@ Also return:
                   if a private company is announcing an investment in India,
                   its value in USD millions as a number; otherwise 0. Convert
                   if the figure is given in rupees.
-   india_nexus    true only if the story has a CONCRETE consequence for India:
-                  Indian policy, territory, companies, citizens, trade, energy,
-                  security, or diplomacy. US strikes on Iran have a nexus,
-                  through crude prices, Gulf shipping, and the Indian diaspora.
-                  An Australian regulator suing Telegram does not, unless India
-                  is itself acting or affected. Judge the nexus, not the topic:
-                  a foreign platform ruling matters only if it binds India or
-                  an Indian entity. When there is no nexus, say so and score
-                  audience relevance 0.
+   india_nexus    true only if INDIA IS A PARTY TO WHAT HAPPENED. India, an
+                  Indian ministry, regulator, or court, an Indian company,
+                  Indian nationals, or Indian territory must appear in the
+                  event itself: acting, being acted upon, signing, buying,
+                  selling, being tariffed or sanctioned, or named in the
+                  ruling, statement, or document being reported.
+
+                  A CONSEQUENCE YOU CAN REASON YOUR WAY TO IS NOT A NEXUS.
+                  This is the test that keeps failing, so apply it literally.
+                  If establishing the India angle requires a chain such as
+                  "this moves crude prices and India imports crude", "this
+                  affects Gulf shipping and Indian cargo transits the Gulf",
+                  "this happens where the Indian diaspora lives", or "this
+                  affects a partner India buys weapons from", then India is
+                  not in the story and the answer is FALSE. Almost every event
+                  on earth has such a chain. India appearing in your reasoning
+                  is not India appearing in the news.
+
+                  FALSE, as worked examples: Iran seeking tighter control of
+                  Hormuz shipping lanes. The United States running down its
+                  long-range missile stocks. Two other countries negotiating
+                  with each other. A foreign central bank moving rates. An
+                  Australian regulator suing Telegram.
+
+                  TRUE, as worked examples: India abstains at the United
+                  Nations. Washington imposes tariffs on Indian goods. An
+                  Indian-flagged or Indian-crewed vessel is struck. India
+                  evacuates its nationals from the Gulf. A foreign court rules
+                  against an Indian company. Tehran and New Delhi sign a
+                  shipping agreement.
+
+                  When there is no nexus, say so and score audience relevance 0.
    led_recently   true only if the supplied prior coverage shows TBB LED on this
                   same event within the last 7 days.
    unverifiable   true if the story rests on an unverifiable claim, for example
@@ -270,7 +319,8 @@ in the reason line instead.
 Return STRICT JSON only:
 {"results":[{"id":<int>,"deliverable":<int>,"forward_significance":<int>,
 "audience_relevance":<int>,"sound_smarter":<int>,"novelty":<int>,
-"new_disclosure":<bool>,"single_company_dispute":<bool>,
+"announces_today":"<short phrase or empty string>",
+"single_company_dispute":<bool>,
 "nonbinding_mou":<bool>,"private_investment_usd_m":<number>,
 "india_nexus":<bool>,"led_recently":<bool>,"unverifiable":<bool>,
 "reason":"<one line>"}]}"""
@@ -292,8 +342,11 @@ def _render_story(index: int, story) -> str:
         lines.append("Body: (none available: headline-only source)")
     if any(s.get("parliamentary_reply") for s in story.sources):
         lines.append(
-            "NOTE: this is a minister's written reply to Parliament. Judge "
-            "new_disclosure strictly."
+            "NOTE: this is a minister's written reply to Parliament, tabled in "
+            "answer to a question. It is an account of a scheme that already "
+            "exists. Score deliverable on what the reply itself decided, which "
+            "is normally nothing, and leave announces_today empty unless the "
+            "reply says something was decided, issued, or appointed today."
         )
     if len(story.sources) > 1:
         others = [s["title"] for s in story.sources if s["title"] != story.title]
@@ -402,12 +455,126 @@ def _apply_gates(scored: Scored) -> None:
         if placement in ("lead", "aitn", "fold"):
             scored.overrides_applied.append(
                 f"audience relevance {scores.get('audience_relevance', 0)} at or "
-                f"below the floor of {AUDIENCE_RELEVANCE_FLOOR}: domestic interest "
-                f"with no read-through for a reader outside India"
+                f"below the floor of {AUDIENCE_RELEVANCE_FLOOR}: does not reach "
+                f"the executive, investor, or diplomat this briefing is written for"
             )
             placement = BELOW_RELEVANCE_FLOOR_PLACEMENT
 
     scored.placement = placement
+
+
+def is_parliamentary_reply(story) -> bool:
+    """True where any contributing source is a minister's written reply."""
+    return any(s.get("parliamentary_reply") for s in story.sources)
+
+
+def is_government_release(story) -> bool:
+    """
+    A release carried only by a government or regulator source. A PIB item a
+    newspaper also ran is not one: an outlet picking it up is itself evidence
+    that something happened.
+    """
+    kinds = story.source_kinds
+    return bool(kinds & {"primary_gov", "regulator"}) and not (kinds & {"outlet", "wire"})
+
+
+def apply_overrides(
+    scored: Scored,
+    judgement: Dict,
+    *,
+    is_reply: bool = False,
+    is_government: bool = False,
+) -> None:
+    """
+    The overrides that beat the score, applied after _apply_gates.
+
+    Kept separate from rank() so each one can be exercised without a model
+    call. Every override records why it fired, because a story that scores in
+    one band and lands in another is otherwise impossible to debug from the
+    nightly email.
+    """
+    # Override: a minister's written reply to Parliament. Unconditional, per
+    # rubric.py: the reply is an account of a scheme already running, so the
+    # concrete deliverable belongs to the scheme and not to the reply. It
+    # cannot lead whatever it scored, and it keeps an AITN slot only if it
+    # names something announced on the day.
+    if is_reply:
+        announced = (judgement.get("announces_today") or "").strip()
+        if scored.placement == "lead":
+            scored.placement = PARLIAMENTARY_REPLY_MAX_PLACEMENT
+            scored.overrides_applied.append(
+                "minister's written reply to Parliament, an account of an "
+                "existing scheme rather than an announcement, cannot lead"
+            )
+        if not announced and scored.placement in ("lead", "aitn"):
+            scored.placement = PARLIAMENTARY_REPLY_NO_NEWS_PLACEMENT
+            scored.overrides_applied.append(
+                "written reply announces nothing new, restates a scheme already "
+                "running"
+            )
+        elif announced:
+            scored.reason += f" [reply announces: {announced}]"
+
+    # An AITN answers only what is genuinely new. A government release that
+    # restates a framework already in force scores well on authority and
+    # relevance while announcing nothing, so it has to clear a firm-decision
+    # bar on the deliverable to keep a slot. Scoped to government and regulator
+    # sources: newspaper copy about a soft but real development is not the
+    # problem being solved.
+    deliverable = scored.scores.get("deliverable", 0)
+    if (
+        is_government
+        and scored.placement in ("lead", "aitn")
+        and deliverable < GOVERNMENT_RELEASE_AITN_DELIVERABLE_FLOOR
+    ):
+        scored.placement = GOVERNMENT_RELEASE_BELOW_FLOOR_PLACEMENT
+        scored.overrides_applied.append(
+            f"government release with deliverable {deliverable}, below the "
+            f"firm-decision floor of "
+            f"{GOVERNMENT_RELEASE_AITN_DELIVERABLE_FLOOR}: restates existing "
+            f"policy rather than announcing a decision"
+        )
+
+    # Override: a private investment leads only when it is big enough to move a
+    # sector. Anything smaller belongs folded into the relevant policy piece.
+    investment = judgement.get("private_investment_usd_m") or 0
+    try:
+        investment = float(investment)
+    except (TypeError, ValueError):
+        investment = 0.0
+    if (
+        scored.placement == "lead"
+        and investment > 0
+        and investment < PRIVATE_INVESTMENT_LEAD_FLOOR_USD_M
+    ):
+        scored.placement = PRIVATE_INVESTMENT_MAX_PLACEMENT
+        scored.overrides_applied.append(
+            f"private investment of USD {investment:.0f}m is below the "
+            f"USD {PRIVATE_INVESTMENT_LEAD_FLOOR_USD_M}m lead floor, "
+            f"fold into the relevant policy piece"
+        )
+
+    # Override: one company's own dispute, or a memorandum with an industry
+    # body. Both read as policy and neither obliges anyone.
+    if judgement.get("single_company_dispute"):
+        scored.placement = SINGLE_COMPANY_DISPUTE_PLACEMENT
+        scored.overrides_applied.append(
+            "one company's own dispute, no precedent binding on others"
+        )
+    if judgement.get("nonbinding_mou"):
+        scored.placement = NONBINDING_MOU_PLACEMENT
+        scored.overrides_applied.append(
+            "memorandum with an industry body, no money, deadline, or obligation"
+        )
+
+    # Override: no India nexus. TBB is a briefing on India, so a foreign story
+    # runs only where India is a party to what happened. Applied after the
+    # arithmetic so the score stays visible and the demotion is explicit.
+    if REQUIRE_INDIA_NEXUS and judgement and not judgement.get("india_nexus", True):
+        scored.placement = NO_NEXUS_PLACEMENT
+        scored.overrides_applied.append(
+            "India is not a party to this event, outside TBB's remit"
+        )
 
 
 def rank(
@@ -480,85 +647,12 @@ def rank(
 
             _apply_gates(scored)
 
-            # Override: a minister's written reply to Parliament cannot lead
-            # unless the reply itself discloses something new. These are dense
-            # with figures and usually restate a scheme already running, which
-            # is what put a transmission-capacity answer at the top of an
-            # issue ahead of real news.
-            is_reply = any(s.get("parliamentary_reply") for s in story.sources)
-            discloses_something = judgement.get("new_disclosure", True)
-
-            if is_reply and scored.placement == "lead" and not discloses_something:
-                scored.placement = PARLIAMENTARY_REPLY_MAX_PLACEMENT
-                scored.overrides_applied.append(
-                    "parliamentary written reply with no new disclosure, cannot lead"
-                )
-
-            # An AITN answers only what is genuinely new. A government release
-            # that restates a framework already in force scores well on
-            # authority and relevance while announcing nothing, so it has to
-            # clear a firm-decision bar on the deliverable to keep a slot.
-            # Scoped to government and regulator sources: newspaper copy about
-            # a soft but real development is not the problem being solved.
-            is_government = bool(
-                story.source_kinds & {"primary_gov", "regulator"}
-            ) and not (story.source_kinds & {"outlet", "wire"})
-            deliverable = scored.scores.get("deliverable", 0)
-            if (
-                is_government
-                and scored.placement in ("lead", "aitn")
-                and deliverable < GOVERNMENT_RELEASE_AITN_DELIVERABLE_FLOOR
-            ):
-                scored.placement = GOVERNMENT_RELEASE_BELOW_FLOOR_PLACEMENT
-                scored.overrides_applied.append(
-                    f"government release with deliverable {deliverable}, below the "
-                    f"firm-decision floor of "
-                    f"{GOVERNMENT_RELEASE_AITN_DELIVERABLE_FLOOR}: restates existing "
-                    f"policy rather than announcing a decision"
-                )
-
-            # Override: a private investment leads only when it is big enough
-            # to move a sector. Anything smaller belongs folded into the
-            # relevant policy piece.
-            investment = judgement.get("private_investment_usd_m") or 0
-            try:
-                investment = float(investment)
-            except (TypeError, ValueError):
-                investment = 0.0
-            if (
-                scored.placement == "lead"
-                and investment > 0
-                and investment < PRIVATE_INVESTMENT_LEAD_FLOOR_USD_M
-            ):
-                scored.placement = PRIVATE_INVESTMENT_MAX_PLACEMENT
-                scored.overrides_applied.append(
-                    f"private investment of USD {investment:.0f}m is below the "
-                    f"USD {PRIVATE_INVESTMENT_LEAD_FLOOR_USD_M}m lead floor, "
-                    f"fold into the relevant policy piece"
-                )
-
-            # Override: one company's own dispute, or a memorandum with an
-            # industry body. Both read as policy and neither obliges anyone.
-            if judgement.get("single_company_dispute"):
-                scored.placement = SINGLE_COMPANY_DISPUTE_PLACEMENT
-                scored.overrides_applied.append(
-                    "one company's own dispute, no precedent binding on others"
-                )
-            if judgement.get("nonbinding_mou"):
-                scored.placement = NONBINDING_MOU_PLACEMENT
-                scored.overrides_applied.append(
-                    "memorandum with an industry body, no money, deadline, or obligation"
-                )
-
-            # Override: no India nexus. TBB is a briefing on India, so a
-            # foreign story runs only where it has a concrete consequence
-            # here. Applied after the arithmetic so the score stays visible
-            # and the demotion is explicit.
-            if REQUIRE_INDIA_NEXUS and judgement and not judgement.get("india_nexus", True):
-                scored.placement = NO_NEXUS_PLACEMENT
-                scored.overrides_applied.append(
-                    "no concrete consequence for India, outside TBB's remit"
-                )
+            apply_overrides(
+                scored,
+                judgement,
+                is_reply=is_parliamentary_reply(story),
+                is_government=is_government_release(story),
+            )
 
             # Override: TBB already published this. A relayed source can
             # surface a release days after the fact, and the model reading a

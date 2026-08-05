@@ -128,8 +128,27 @@ REGULATOR_FEEDS = {
 # === Tier 2: National English dailies (papers of record) ===
 
 NATIONAL_DAILIES_FEEDS = {
+    # thehindu.com sits behind a Cloudflare challenge that fires on IP
+    # reputation rather than on the shape of the request.
+    #
+    # This is the mirror image of the Indian Express failure, and the reason
+    # both entries carry a relay rather than only the one that broke a run.
+    # The GitHub Actions runner read this feed directly at 60 items on
+    # August 4, 2026, supplying two of that issue's leads, while a development
+    # machine got the "Just a moment..." interstitial as HTTP 403 on every
+    # attempt the following day. Which network is the lucky one differs per
+    # publisher, so neither route can be trusted on its own.
+    #
+    # No header set recovers it. Accept, User-Agent, a full navigation header
+    # set, and a bare request were each tried and all return 403, as does every
+    # other feed path on the domain. Direct first, relay when the challenge
+    # fires. In CI, where direct works, the relay never runs.
     "the_hindu": {
         "url": "https://www.thehindu.com/feeder/default.rss",
+        "relay_url": (
+            "https://news.google.com/rss/search?"
+            "q=site:thehindu.com&hl=en&gl=IN&ceid=IN:en"
+        ),
         "display": "The Hindu",
         "kind": "outlet",
         "weight": 1.8,
@@ -142,8 +161,24 @@ NATIONAL_DAILIES_FEEDS = {
         "weight": 1.5,
         "fetcher": "rss",
     },
+    # indianexpress.com serves this feed normally to an ordinary connection and
+    # returns HTTP 403 to a datacentre IP, so it reads fine from a laptop and
+    # broke the 04 August 2026 issue when the nightly job ran on a GitHub
+    # Actions runner. Same shape as mea.gov.in.
+    #
+    # Direct is the better route and the relay is a fallback, not a
+    # replacement: 200 items against 100, published the same day rather than
+    # indexed a day or two late, and real article URLs rather than Google News
+    # redirects that no server can resolve. Neither route carries body text.
+    # This feed's summary and content elements are both present and both
+    # empty on every item, so stories from here are headline-only whichever
+    # way they arrive.
     "indian_express_india": {
         "url": "https://indianexpress.com/section/india/feed/",
+        "relay_url": (
+            "https://news.google.com/rss/search?"
+            "q=site:indianexpress.com&hl=en&gl=IN&ceid=IN:en"
+        ),
         "display": "The Indian Express",
         "kind": "outlet",
         "weight": 1.8,

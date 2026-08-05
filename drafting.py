@@ -36,6 +36,23 @@ def load_editorial_prompt() -> str:
         return handle.read()
 
 
+def select_for_drafting(grouped: Dict[str, List]) -> Dict[str, List]:
+    """
+    The stories that actually get written, which is fewer than the stories that
+    cleared the thresholds.
+
+    Ranking can return fifteen leads; the issue has room for MAX_LEADS_DRAFTED.
+    This is the single place that decides which of them are drafted, so the
+    ranked list in the nightly email can show exactly the stories that have
+    copy underneath them rather than a list the editor has to reconcile by
+    hand. Fold and skip are never drafted.
+    """
+    return {
+        "lead": grouped.get("lead", [])[:MAX_LEADS_DRAFTED],
+        "aitn": grouped.get("aitn", [])[:MAX_AITN_DRAFTED],
+    }
+
+
 def format_selected(grouped: Dict[str, List]) -> str:
     """
     Render selected stories for the drafting model. Leads and AITN only: fold
@@ -44,8 +61,9 @@ def format_selected(grouped: Dict[str, List]) -> str:
     """
     blocks: List[str] = []
 
-    leads = grouped.get("lead", [])[:MAX_LEADS_DRAFTED]
-    aitn = grouped.get("aitn", [])[:MAX_AITN_DRAFTED]
+    drafted = select_for_drafting(grouped)
+    leads = drafted["lead"]
+    aitn = drafted["aitn"]
 
     for index, scored in enumerate(leads, start=1):
         blocks.append(_render(scored, f"LEAD {index}", full=True))
@@ -114,10 +132,17 @@ _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 
 
 def collect_allowed_urls(grouped: Dict[str, List]) -> set:
-    """Every URL the drafting model is permitted to hyperlink."""
+    """
+    Every URL the drafting model is permitted to hyperlink.
+
+    Scoped to the stories actually drafted. A URL belonging to a story that was
+    ranked but not written is not a link the draft can legitimately carry, so
+    it is not on the list.
+    """
     allowed = set()
+    drafted = select_for_drafting(grouped)
     for placement in ("lead", "aitn"):
-        for scored in grouped.get(placement, []):
+        for scored in drafted.get(placement, []):
             for link in scored.story.all_links:
                 if link.get("url"):
                     allowed.add(link["url"])

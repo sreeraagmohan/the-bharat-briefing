@@ -133,6 +133,30 @@ relevance. The strongest lead opens the issue.
 
 These apply regardless of the arithmetic.
 
+- **India has to be a party to the event.** TBB is a briefing on India, so a
+  foreign story runs only where India, an Indian institution, an Indian company,
+  Indian nationals, or Indian territory appears in what happened: acting, being
+  acted upon, signing, being tariffed or sanctioned, or named in the ruling or
+  document being reported. A consequence you can reason your way to is not a
+  nexus. "This moves crude and India imports crude", "this affects Gulf shipping
+  and Indian cargo transits the Gulf", and "this happens where the diaspora
+  lives" are chains of reasoning, and almost every event on earth has one. Iran
+  seeking tighter control of the Strait of Hormuz and the United States running
+  down its missile stocks are both skips. An Indian-crewed vessel struck in the
+  same strait is not.
+
+- **A written reply to Parliament is not an announcement.** Ministers' written
+  replies arrive through the same channel as real news and read as substantial
+  because they are dense with figures. They are an account of a scheme that
+  already exists: the outlay was set when the scheme was approved, the
+  guidelines were issued on the date the reply itself gives. Score the
+  deliverable on what the reply decided, which is normally nothing. A reply
+  cannot lead under any circumstances, and it keeps an Also in the News (AITN)
+  slot only where the reply itself states that something was decided, issued,
+  appointed, or published on the day. Otherwise it folds. The test is whether
+  the new thing can be named in a phrase, not whether the release feels
+  informative.
+
 - **Update, not a lead.** If TBB led on this event within the last seven days,
   today's piece carries only the new development and cross-references the rest. It
   cannot lead again unless the new development would itself score 26 or above on
@@ -160,8 +184,12 @@ For each story the ranker returns:
   prior TBB coverage."
 - A verification flag where source authority scored 1 or below.
 
-Fold and skip items still appear in the nightly briefing, collapsed under a
-separate heading. The editor needs to see what was rejected and why.
+The lead and AITN sections of the nightly briefing list only the stories that
+were drafted. Selection routinely returns more leads than the issue has room
+for, and a ranked list longer than the draft above it has to be reconciled by
+hand. Everything else stays visible, collapsed under its own heading: stories
+that cleared a threshold but lost to the drafting caps, then fold and skip. The
+editor needs to see what was rejected and why.
 
 ## Calibration
 
