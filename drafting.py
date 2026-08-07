@@ -22,8 +22,11 @@ from house_style import enforce as enforce_house_style
 from rubric import MAX_AITN_DRAFTED, MAX_LEADS_DRAFTED
 
 EDITORIAL_PROMPT_PATH = os.getenv("TBB_EDITORIAL_PROMPT", "docs/editorial-prompt.md")
-DRAFTING_MODEL = "gpt-5.1"
-DRAFTING_TEMPERATURE = 0.4
+DRAFTING_MODEL = "gpt-5.6-sol"
+# The gpt-5.6 family rejects any temperature other than the default 1, so the
+# drafting call cannot pass one. Verified against luna, terra, and sol on
+# August 7, 2026: all three return HTTP 400 for temperature=0.4. Consistency of
+# voice is left to the editorial prompt and to house_style.enforce.
 
 
 def load_editorial_prompt() -> str:
@@ -246,7 +249,6 @@ def generate_draft(grouped: Dict[str, List], client) -> str:
     response = client.chat.completions.create(
         model=DRAFTING_MODEL,
         messages=[{"role": "user", "content": prompt + instruction}],
-        temperature=DRAFTING_TEMPERATURE,
     )
     draft = response.choices[0].message.content or ""
 

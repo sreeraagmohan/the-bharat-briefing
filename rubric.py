@@ -351,7 +351,7 @@ SHOW_REJECTED = True
 
 # ========= Model =========
 
-RANKING_MODEL = "gpt-5.1"
+RANKING_MODEL = "gpt-5.6-terra"
 # With no pre-scoring cap the whole day goes through the model, so the batch
 # is larger to keep the call count sane. Roughly 350 stories at 14 per call is
 # about 25 calls a night.
