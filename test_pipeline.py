@@ -25,7 +25,16 @@ from dedupe import (
 from archive import _trim_recommendations, issue_story_clauses
 from drafting import sanitise_links, select_for_drafting
 from house_style import enforce as enforce_house_style, expand_acronyms
-from fetchers import FetchReport, PARLIAMENTARY_REPLY_RE, _parse_pib_timestamp
+from fetchers import (
+    FetchReport,
+    HINDI_HEADLINE_THRESHOLD,
+    PARLIAMENTARY_REPLY_RE,
+    RETRY_STATUSES,
+    RETRY_TOTAL,
+    _devanagari_share,
+    _parse_mea_date,
+    _parse_pib_timestamp,
+)
 from sources import SOURCES
 from ranker import (
     Scored,
@@ -164,6 +173,59 @@ def test_pib_timestamp():
     check("12:30AM is after midnight, not noon",
           midnight, datetime(2025, 12, 31, 19, 0, tzinfo=timezone.utc))
     check("no timestamp returns None", _parse_pib_timestamp("no date here"), None)
+
+
+# ========= PIB language guard =========
+
+def test_pib_language_guard():
+    print("\nPIB language guard")
+    # The Hindi edition of a release returns HTTP 200 with a full headline and
+    # body, so nothing errors and only the script gives it away.
+    hindi = "प्रधानमंत्री की रूस के राष्ट्रपति के साथ बैठक"
+    english = "Meeting of Prime Minister with the President of the Russian Federation"
+    check("Hindi headline is caught",
+          _devanagari_share(hindi) > HINDI_HEADLINE_THRESHOLD, True)
+    check("English headline passes",
+          _devanagari_share(english) > HINDI_HEADLINE_THRESHOLD, False)
+    # An English release quoting a scheme name in Devanagari must still pass,
+    # which is why the test is a share and not the presence of a character.
+    mixed = "Cabinet approves the प्रधानमंत्री आवास योजना extension for another five years"
+    check("English headline quoting a Devanagari scheme name passes",
+          _devanagari_share(mixed) > HINDI_HEADLINE_THRESHOLD, False)
+    check("empty headline is not called Hindi", _devanagari_share(""), 0.0)
+    check("digits and punctuation alone are not called Hindi",
+          _devanagari_share("2026 -- 42%"), 0.0)
+
+
+# ========= Retry policy =========
+
+def test_retry_statuses():
+    print("\nretry policy")
+    # Six of seven sources ride news.google.com, so a transient 503 there takes
+    # out most of an issue at once. It has to be retried.
+    check("503 is retried", 503 in RETRY_STATUSES, True)
+    check("429 is retried", 429 in RETRY_STATUSES, True)
+    # A block is a settled answer. Retrying it only slows the run down.
+    check("403 is not retried", 403 in RETRY_STATUSES, False)
+    check("404 is not retried", 404 in RETRY_STATUSES, False)
+    check("more than one attempt", RETRY_TOTAL >= 1, True)
+
+
+# ========= MEA dates =========
+
+def test_mea_date():
+    print("\nMEA date parsing")
+    # The mea.gov.in rebuild flipped these to day-first. The old month-first
+    # pattern returned None for every row, so every release was dropped as
+    # undated and MEA reported a quiet day instead of a broken parser.
+    midnight_ist = datetime(2026, 8, 30, 18, 30, tzinfo=timezone.utc)
+    check("day-first, the current format",
+          _parse_mea_date("31 August, 2026"), midnight_ist)
+    check("month-first, the old format",
+          _parse_mea_date("August 31, 2026"), midnight_ist)
+    check("no comma", _parse_mea_date("31 August 2026"), midnight_ist)
+    check("no date returns None", _parse_mea_date("Press Releases"), None)
+    check("empty returns None", _parse_mea_date(""), None)
 
 
 # ========= Source authority =========
@@ -610,6 +672,9 @@ if __name__ == "__main__":
     test_relay_link()
     test_precedence()
     test_pib_timestamp()
+    test_pib_language_guard()
+    test_retry_statuses()
+    test_mea_date()
     test_source_authority()
     test_gates()
     test_archive_trimming()

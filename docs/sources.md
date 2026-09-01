@@ -37,24 +37,82 @@ Two usable entry points:
 - The dated all-releases listing page, which returns everything published on a
   given day.
 
+**The listing only answers for an explicit posted date.** Its default view, which
+is what a plain GET returns and what the day dropdown labels "All", reports
+"Displaying 0 Press Releases / ***No Release Found***" and always has. Post each
+IST date the lookback window covers. Verified live on September 1, 2026: "All"
+and that day returned 0, while August 31 returned 53, August 30 returned 23, and
+August 28 returned 45.
+
+A run just after IST midnight needs yesterday's releases, and early in the IST day
+today is legitimately empty, so a fetcher that asks only for today reports a
+site-wide outage on a working site.
+
 **Individual release pages redirect on first fetch unless the parameters are
 right.** Implement a retry that tries, in order:
 
-1. `pib.gov.in/PressReleasePage.aspx?PRID=[ID]&reg=48&lang=2`
-2. `pib.gov.in/PressReleasePage.aspx?PRID=[ID]&lang=1&reg=3`
+1. `pib.gov.in/PressReleasePage.aspx?PRID=[ID]&lang=1&reg=3`
+2. `pib.gov.in/PressReleasePage.aspx?PRID=[ID]&reg=48&lang=2`
 
 Only after both fail should a release be marked unreachable, and it must be logged
 as unreachable rather than dropped. Skipping this retry is the single most likely
 cause of a thin briefing.
+
+**English must come first, and a lower-case `reg` is what selects it.** Variant 2
+is PIB's Hindi view. It returns HTTP 200 with a full headline and body, so it
+always wins when tried first and variant 1 is never reached: nothing errors and
+the only symptom is a Devanagari briefing. The same trap sits on the RSS route,
+where `RssMain.aspx?ModId=6&Lang=1&Regid=3` 302s to `Lang=2&reg=48` and serves
+Hindi despite `Lang=1`. Appending `reg=3` in lower case gives a no-redirect
+English feed.
+
+**A PRID is language-specific, not a translation key.** The Hindi and English
+feeds cite different PRIDs for the same release, so appending `lang=1` to a Hindi
+PRID does not produce English text. An English briefing has to take its IDs from
+an English route. Guard the parsed headline by Devanagari share rather than by
+the presence of a single character, because English releases routinely quote a
+scheme name in Devanagari.
+
+The RSS route is a last resort only. It is capped at 20 releases with no
+page-size parameter (`count`, `num`, and `PageSize` are all ignored) against the
+listing's ~50, and it serves the current day alone, so it cannot stand in for a
+backfill.
 
 PIB is the authoritative standard for Indian government announcements. Prefer it
 over any wire relay of the same announcement.
 
 ## Ministry of External Affairs (MEA)
 
-The cleanest integration. Press releases sit at `mea.gov.in/press-releases.htm`,
-the media centre carries an RSS feed, and individual release pages fetch reliably
-at `mea.gov.in/press-releases?dtl/[ID]/[slug]`.
+**The site was rebuilt some time before September 1, 2026 and the old scrape no
+longer works.** `press-releases.htm` now 301s to `/press-releases`, which renders
+its chrome server-side and fetches the releases themselves from an endpoint. So
+scraping the page HTML returns a valid 200 with no releases in it. That is the
+worst shape a break can take: nothing errors, the run reports EMPTY rather than
+BROKEN, and MEA silently contributes nothing.
+
+Read the endpoint the page itself calls:
+
+```
+mea.gov.in/FrontEnd/FetchPublicationListingData
+  ?publicationId=[ID]&KeywordName=&SortBy=new&page=1&PageSize=40
+  &DateRange=&IsInternalMEA=false&PLngId=1
+```
+
+It answers a plain server-side GET with no token or session, and returns an HTML
+fragment whose release links still carry `?dtl/`, so one selector spans both site
+versions. `PageSize` is honoured; the default of 10 is too short for a 48 hour
+window. `publicationId` comes from the site's own nav, where each section links as
+`/<section>?<id>/<Name>`: press releases 51, speeches and statements 50,
+bilateral documents 53, response to queries 69, media briefings 49.
+
+**The rebuild also flipped the date format** from "August 31, 2026" to
+"31 August, 2026", and the date sits in its own `span.date` inside a
+`.pressRelesastBox` card. A month-first-only parser returns None for every row,
+which drops every release as undated and reports a quiet day rather than a broken
+parser. Accept both orders.
+
+Individual release pages still fetch reliably at
+`mea.gov.in/press-releases?dtl/[ID]/[slug]`.
 
 Worth pulling alongside press releases: bilateral documents, joint statements, and
 speech transcripts, since these are where deliverables from a visit actually
@@ -139,6 +197,29 @@ omits half the news.
 - Every source reports its item count for the run.
 - A source returning zero items raises a loud failure, in the log and in the email,
   rather than passing silently.
+- **Retry transient HTTP before calling a source down.** Six of the registry's
+  sources relay through `news.google.com`, which sheds load with a 503 for a few
+  seconds at a time. With no retry, one blip takes out most of an issue at once:
+  on September 1, 2026 the MEA relay, MEA bilateral, RBI, SEBI, Business Standard,
+  and Reuters all reported "zero entries (HTTP 503)" from the same host, and every
+  one of them read fine minutes later. Retry 429, 500, 502, 503, and 504 with
+  backoff. Do not retry 401, 403, or 404: a block is a settled answer, and
+  retrying it only slows the run.
+- **Say which failure it was.** A non-200 that survived the retries is the host
+  refusing us, and the status code says which kind, while a 200 carrying zero
+  entries is a dead or moved URL. Reporting both as "returned zero entries" sends
+  the next reader looking for an outage when the URL is simply wrong.
+- **Count items, not responses.** Anything that increments a counter per HTTP 200
+  rather than per item reports a healthy raw count for a page that parsed to
+  nothing, which reads as EMPTY instead of BROKEN and suppresses the relay
+  fallback. This is what hid the MEA rebuild.
+- **A low-frequency source is not a broken one, and the reverse.** Check the
+  newest item's date before treating an empty window as an integration failure:
+  The Economist is a weekly, so it is legitimately outside a 24 hour window six
+  nights in seven and reports EMPTY as designed, while India Today's feed
+  1206514 looked equally quiet and was the fortnightly magazine feed configured
+  in place of the news desk at `/rss/home`. One is expected, the other was a
+  source contributing nothing for weeks.
 - A `--dry-run` flag hits all sources, prints per-source counts and sample
   headlines, and sends nothing.
 - Unreachable individual releases are logged with their URLs, not dropped.

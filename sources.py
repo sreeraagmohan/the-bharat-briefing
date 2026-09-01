@@ -35,7 +35,17 @@ Live-verified on July 30, 2026. Findings that shaped this file:
 GOVERNMENT_FEEDS = {
     # PIB English release listing. Handled by the bespoke PIB fetcher, which
     # reads the dated listing and then each release page for its timestamp.
-    # The RSS endpoint below is kept only as a fallback headline source.
+    #
+    # The listing only answers for an explicit posted date. Its default view,
+    # which is what a plain GET of this URL returns and what the day dropdown
+    # labels "All", reports "Displaying 0 Press Releases" and always has. The
+    # fetcher therefore posts each IST date the lookback window covers rather
+    # than reading the default view, which is what broke PIB on September 1,
+    # 2026. Verified live that day: All and today returned 0 while August 31
+    # returned 53, August 30 returned 23, and August 28 returned 45.
+    #
+    # PIB's English RSS is kept as a last resort if every date comes back
+    # empty. It is capped at 20 releases and serves the current day only.
     "pib_press_releases": {
         "url": "https://www.pib.gov.in/allRel.aspx?reg=3&lang=1",
         "display": "Press Information Bureau",
@@ -234,8 +244,14 @@ DIGITAL_MEDIA_FEEDS = {
         "weight": 1.4,
         "fetcher": "rss",
     },
+    # Feed id 1206514 is the India Today *magazine*, not its news desk. It was
+    # reporting "reachable, but none of its 20 items fall inside the lookback
+    # window" every night, which read as a quiet source and was actually a
+    # fortnightly cover-story feed: on September 1, 2026 its newest item was
+    # August 21, eleven days old. It had been contributing nothing for weeks.
+    # /rss/home is the news feed: 131 items, current to the hour.
     "india_today_index": {
-        "url": "https://www.indiatoday.in/rss/1206514",
+        "url": "https://www.indiatoday.in/rss/home",
         "display": "India Today",
         "kind": "outlet",
         "weight": 1.4,
@@ -264,6 +280,13 @@ INTERNATIONAL_FEEDS = {
         "weight": 1.4,
         "fetcher": "rss",
     },
+    # The Economist is a weekly, so a 24 hour window excludes it six nights in
+    # seven. That is the one genuinely quiet source in the registry rather than
+    # a broken one: on September 1, 2026 the feed served 300 items and its
+    # newest was August 30, correctly outside the window. Left on the standard
+    # window deliberately. Widening it to the publication's own cadence is an
+    # editorial call about repetition, not a fix, so an EMPTY report here is
+    # expected and is not evidence of a broken integration.
     "economist_asia": {
         "url": "https://www.economist.com/asia/rss.xml",
         "display": "The Economist",
@@ -326,6 +349,29 @@ KNOWN_DEAD_ENDPOINTS = {
     "https://www.reuters.com/world/india/": "HTTP 401 bot protection (2026-07-30)",
     "https://thewire.in/feed": "returns HTML, not RSS (2026-02)",
     "https://scroll.in/feed": "returns HTML, not RSS (2026-02)",
+    "https://www.indiatoday.in/rss/1206514": (
+        "alive, but it is the fortnightly magazine feed, not news; newest item "
+        "was 11 days old on 2026-09-01. Use /rss/home (2026-09-01)"
+    ),
+    "https://www.pib.gov.in/allRel.aspx?reg=3&lang=1 (plain GET, no date)": (
+        "alive, but the default view and the day dropdown's 'All' both report "
+        "zero releases. Post an explicit date to the same page (2026-09-01)"
+    ),
+}
+
+# PIB and its RSS route are language-switched by a lower-case `reg` parameter,
+# not by `Lang`. Recorded because the failure is silent: the Hindi page returns
+# HTTP 200 with a full headline and body, so nothing errors, and a Devanagari
+# briefing is the only symptom.
+LANGUAGE_TRAP_ENDPOINTS = {
+    "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3": (
+        "302s to Lang=2&reg=48 and serves Hindi despite Lang=1. Append reg=3 "
+        "(lower case) for a no-redirect English feed (2026-09-01)"
+    ),
+    "https://www.pib.gov.in/PressReleasePage.aspx?PRID=N&reg=48&lang=2": (
+        "the Hindi edition of a release. A PRID is language-specific, so an "
+        "English briefing must take its IDs from the English feed (2026-09-01)"
+    ),
 }
 
 # === Backwards-compatible exports ===

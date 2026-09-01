@@ -34,6 +34,8 @@ from urllib.parse import urlparse
 import feedparser
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from sources import SOURCES
 
@@ -113,9 +115,35 @@ class FetchReport:
         return line
 
 
+# Every relayed source rides news.google.com, which sheds load with a 503 for
+# a few seconds at a time. With no retry, one blip took out six of the seven
+# sources in the 2026-09-01 run at once: MEA, MEA bilateral, RBI, SEBI,
+# Business Standard, and Reuters all report "zero entries (HTTP 503)" because
+# they share that one host. A single fetch is therefore not enough evidence
+# that a source is down. These are the codes worth retrying: everything else,
+# including the 403 blocks below, is a settled answer that a retry cannot move.
+RETRY_STATUSES = (429, 500, 502, 503, 504)
+RETRY_TOTAL = 3
+RETRY_BACKOFF = 1.5  # 0s, 1.5s, 3s, 6s between attempts
+
+
 def _session() -> requests.Session:
     s = requests.Session()
     s.headers.update(BROWSER_HEADERS)
+    retry = Retry(
+        total=RETRY_TOTAL,
+        connect=RETRY_TOTAL,
+        read=RETRY_TOTAL,
+        status=RETRY_TOTAL,
+        backoff_factor=RETRY_BACKOFF,
+        status_forcelist=RETRY_STATUSES,
+        allowed_methods=frozenset({"GET", "POST"}),
+        respect_retry_after_header=True,
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    s.mount("https://", adapter)
+    s.mount("http://", adapter)
     return s
 
 
@@ -203,7 +231,18 @@ def _read_feed(
     entries = getattr(feed, "entries", []) or []
     report.raw_count = len(entries)
     if not entries:
-        report.error = f"feed parsed but returned zero entries (HTTP {resp.status_code})"
+        # Separate the two failures that used to read the same. A non-200 that
+        # survived the retry above is the host refusing us, and the status code
+        # says which kind: 403 is a network block to route around, 503 is an
+        # outage that outlasted every retry. A 200 with no items is a feed that
+        # answered and had nothing, which is a selector or a URL problem.
+        if resp.status_code != 200:
+            report.error = (
+                f"HTTP {resp.status_code} after {RETRY_TOTAL} retries "
+                f"({'blocked from this network' if resp.status_code in (401, 403) else 'host unavailable'})"
+            )
+        else:
+            report.error = "HTTP 200 but the feed carried zero entries (dead or moved URL)"
         return [], report
 
     undated = 0
@@ -318,6 +357,53 @@ def _pib_listing(session: requests.Session, target_date: Optional[date]) -> Beau
     return BeautifulSoup(resp.text, "lxml")
 
 
+# A last-resort PRID source for the case where every dated listing comes back
+# empty. Two things about this URL are load-bearing:
+#
+#   - `reg=3` in lower case must be present. Without it the site 302s to
+#     `Lang=2&reg=48` and serves the whole feed in Hindi, whatever `Lang=1`
+#     says. `Lang=1&Regid=3&ModId=6&reg=3` returns HTTP 200 with no redirect.
+#   - A PRID is language-specific, not a translation key. The Hindi feed and
+#     the English feed cite different PRIDs for the same release, so an English
+#     briefing has to take its IDs from the English feed. Appending `lang=1` to
+#     a Hindi PRID does not produce the English text.
+#
+# ModId 6 and 8 are both live and currently return the same 20 releases, so
+# they are unioned rather than picked between. The feed is capped at 20 items
+# with no page-size parameter (count, num, and PageSize are all ignored), and
+# it serves the current day only, so it is strictly worse than the dated
+# listing and is never used while the listing returns anything.
+PIB_RSS_FEEDS = [
+    "https://www.pib.gov.in/RssMain.aspx?Lang=1&Regid=3&ModId=6&reg=3",
+    "https://www.pib.gov.in/RssMain.aspx?Lang=1&Regid=3&ModId=8&reg=3",
+]
+
+
+def _pib_prids_from_rss(session: requests.Session) -> Tuple[List[str], List[str]]:
+    """PRIDs from PIB's English RSS. Returns (prids, per-feed status notes)."""
+    prids: List[str] = []
+    notes: List[str] = []
+    for url in PIB_RSS_FEEDS:
+        mod = re.search(r"ModId=(\d+)", url)
+        label = f"ModId={mod.group(1)}" if mod else url
+        try:
+            resp = session.get(url, timeout=REQUEST_TIMEOUT)
+        except Exception as exc:
+            notes.append(f"{label}: {type(exc).__name__}")
+            continue
+        if resp.status_code != 200:
+            notes.append(f"{label}: HTTP {resp.status_code}")
+            continue
+        found = 0
+        for entry in getattr(feedparser.parse(resp.content), "entries", []) or []:
+            match = re.search(r"PRID=(\d+)", entry.get("link", ""))
+            if match and match.group(1) not in prids:
+                prids.append(match.group(1))
+                found += 1
+        notes.append(f"{label}: {found} new")
+    return prids, notes
+
+
 # PIB publishes ministers' written answers to Parliament through the same feed
 # as real announcements. They read as substantial because they are full of
 # figures, but they usually restate a scheme already running rather than
@@ -363,6 +449,20 @@ def _parse_pib_timestamp(text: str) -> Optional[datetime]:
     return (ist - IST_OFFSET).replace(tzinfo=timezone.utc)
 
 
+def _devanagari_share(text: str) -> float:
+    """Fraction of a string's letters that are Devanagari."""
+    letters = [c for c in (text or "") if c.isalpha()]
+    if not letters:
+        return 0.0
+    return sum(1 for c in letters if "ऀ" <= c <= "ॿ") / len(letters)
+
+
+# A headline over this is a Hindi page, not an English one with a Hindi name in
+# it. English releases routinely quote a scheme name in Devanagari, so the test
+# has to be a share rather than the presence of a single character.
+HINDI_HEADLINE_THRESHOLD = 0.5
+
+
 def _fetch_pib_release(session: requests.Session, prid: str) -> Tuple[Optional[Dict], Optional[str]]:
     """
     Fetch one PIB release, trying both documented parameter variants in order.
@@ -374,10 +474,16 @@ def _fetch_pib_release(session: requests.Session, prid: str) -> Tuple[Optional[D
     briefing.
 
     Returns (release_dict, None) on success, or (None, url) on failure.
+
+    English is tried first. The previous order put `reg=48&lang=2` first, which
+    is PIB's Hindi view: it returns HTTP 200 with a full headline and body, so
+    it always won and the English variant below it was never reached. Every
+    PIB release the briefing scored was Devanagari, which reads downstream as a
+    valid story with an unusable headline. See _devanagari_share.
     """
     variants = [
-        f"https://www.pib.gov.in/PressReleasePage.aspx?PRID={prid}&reg=48&lang=2",
         f"https://www.pib.gov.in/PressReleasePage.aspx?PRID={prid}&lang=1&reg=3",
+        f"https://www.pib.gov.in/PressReleasePage.aspx?PRID={prid}&reg=48&lang=2",
     ]
 
     for url in variants:
@@ -402,13 +508,26 @@ def _fetch_pib_release(session: requests.Session, prid: str) -> Tuple[Optional[D
         if not title or published is None:
             continue
 
+        # A PRID belongs to one language edition, so a Hindi page here is a
+        # Hindi PRID and no parameter will translate it. Skip to the next
+        # variant, and if none is English let the caller log it unreachable.
+        # Dropping it is right: a Devanagari headline scored against an English
+        # rubric and printed in an English briefing is worse than a gap.
+        if _devanagari_share(title) > HINDI_HEADLINE_THRESHOLD:
+            continue
+
         return (
             {
                 "title": title,
                 "body": body,
                 "published": published,
                 "parliamentary_reply": is_reply,
-                "url": f"https://www.pib.gov.in/PressReleasePage.aspx?PRID={prid}",
+                # Carry the English parameters into the citation. A bare PRID
+                # URL renders in whatever language the site last decided on.
+                "url": (
+                    f"https://www.pib.gov.in/PressReleasePage.aspx"
+                    f"?PRID={prid}&lang=1&reg=3"
+                ),
             },
             None,
         )
@@ -421,7 +540,9 @@ def fetch_pib(
     meta: Dict,
     cutoff: datetime,
     target_date: Optional[date] = None,
-    max_releases: int = 60,
+    # A nightly run now walks two IST dates, so the cap has to clear two full
+    # days of releases or it truncates the older one. PIB runs ~20-55 a day.
+    max_releases: int = 120,
 ) -> Tuple[List[Dict], FetchReport]:
     """
     PIB fetcher.
@@ -438,21 +559,61 @@ def fetch_pib(
     )
     session = _session()
 
-    try:
-        soup = _pib_listing(session, target_date)
-    except Exception as exc:
-        report.error = f"listing fetch failed: {type(exc).__name__}: {exc}"
-        return [], report
+    # The listing must be asked for an explicit date. Its default view, the one
+    # a plain GET returns and the one the day dropdown calls "All", answers
+    # "Displaying 0 Press Releases / ***No Release Found***" and always has;
+    # posting a real date to the same page returns that day in full. Reading
+    # the default view was the whole of the September 1, 2026 PIB outage, and
+    # it looked like a site-wide break because the first date anyone checks is
+    # today, and early in the IST day today is legitimately empty.
+    #
+    # So walk the IST dates the lookback window actually covers rather than
+    # asking for one. A run just after IST midnight needs yesterday's releases,
+    # and yesterday is the day that has them.
+    if target_date is not None:
+        wanted_dates = [target_date]
+    else:
+        now_ist = datetime.now(timezone.utc) + IST_OFFSET
+        span_days = int((now_ist - (cutoff + IST_OFFSET)).days) + 1
+        wanted_dates = [
+            (now_ist - timedelta(days=offset)).date()
+            for offset in range(max(1, span_days))
+        ]
 
     prids: List[str] = []
-    for anchor in soup.find_all("a", href=True):
-        match = re.search(r"PRID=(\d+)", anchor["href"])
-        if match and match.group(1) not in prids:
-            prids.append(match.group(1))
+    notes: List[str] = []
+    for day in wanted_dates:
+        try:
+            soup = _pib_listing(session, day)
+        except Exception as exc:
+            notes.append(f"{day}: {type(exc).__name__}: {exc}")
+            continue
+        found = 0
+        for anchor in soup.find_all("a", href=True):
+            match = re.search(r"PRID=(\d+)", anchor["href"])
+            if match and match.group(1) not in prids:
+                prids.append(match.group(1))
+                found += 1
+        notes.append(f"{day}: {found}")
+
+    listing_note = "listing by date [" + "; ".join(notes) + "]"
+    report.route = f"{PIB_BASE} (dated listing + per-release retry)"
+
+    # Last resort only. RSS is capped at 20 releases against the listing's ~50,
+    # and it serves the current day alone, so it cannot stand in for a backfill.
+    if not prids and target_date is None:
+        rss_prids, rss_notes = _pib_prids_from_rss(session)
+        if rss_prids:
+            prids = rss_prids
+            report.route = "PIB English RSS (dated listing returned nothing)"
+            listing_note += (
+                f"; every date empty, fell back to English RSS "
+                f"[{'; '.join(rss_notes)}], capped at 20 releases"
+            )
 
     report.raw_count = len(prids)
     if not prids:
-        report.error = "listing page returned no release IDs"
+        report.error = f"no release IDs from any route: {listing_note}"
         return [], report
 
     candidates: List[Dict] = []
@@ -482,23 +643,48 @@ def fetch_pib(
     report.count = len(candidates)
     report.ok = True
     report.samples = [c["title"] for c in candidates[:3]]
+    notes = [n for n in (listing_note,) if n]
     if report.unreachable:
-        report.error = (
-            f"{len(report.unreachable)} release(s) unreachable after both "
-            f"parameter variants; logged, not dropped"
+        notes.append(
+            f"{len(report.unreachable)} release(s) unreachable in English after "
+            f"both parameter variants; logged, not dropped"
         )
+    report.error = "; ".join(notes)
     return candidates, report
 
 
 # ========= MEA =========
 
+# mea.gov.in was rebuilt some time before September 1, 2026. The old .htm
+# listings 301 to new paths that render their chrome server-side and fetch the
+# releases themselves from an endpoint, so scraping the page HTML returns a
+# valid 200 with no releases in it. That is the worst shape a break can take:
+# nothing errors, the report reads EMPTY rather than BROKEN, and MEA silently
+# contributed nothing.
+#
+# This is the endpoint the new page calls. It answers a plain server-side GET,
+# needs no token or session, and returns an HTML fragment whose release links
+# still carry `?dtl/`, so the selector below spans both site versions.
+# PageSize is honoured; the default of 10 is too short for a 48 hour window.
+MEA_API = "https://www.mea.gov.in/FrontEnd/FetchPublicationListingData"
+MEA_PAGE_SIZE = 40
+
+# publicationId comes from the site's own nav, where each section links as
+# /<section>?<id>/<Name>. Deliverables from a state visit land in bilateral
+# documents rather than the press release, so all three are pulled.
 MEA_LISTINGS = [
-    ("press releases", "https://www.mea.gov.in/press-releases.htm"),
-    ("bilateral documents", "https://www.mea.gov.in/bilateral-documents.htm"),
-    ("speeches and statements", "https://www.mea.gov.in/Speeches-Statements.htm"),
+    ("press releases", 51),
+    ("bilateral documents", 53),
+    ("speeches and statements", 50),
 ]
 
-_MEA_DATE_RE = re.compile(r"([A-Z][a-z]{2,8})\s+(\d{1,2}),?\s+(\d{4})")
+# The rebuild also flipped the date format from "August 31, 2026" to
+# "31 August, 2026". The old pattern matched month-first only, so after the
+# rebuild every row parsed to None and every release was dropped as undated.
+# Both orders are accepted so this survives the site changing its mind back.
+_MEA_DATE_RE = re.compile(
+    r"(?:([A-Z][a-z]{2,8})\s+(\d{1,2})|(\d{1,2})\s+([A-Z][a-z]{2,8})),?\s+(\d{4})"
+)
 _MEA_MONTHS = {
     "January": 1, "February": 2, "March": 3, "April": 4, "May": 5, "June": 6,
     "July": 7, "August": 8, "September": 9, "October": 10, "November": 11,
@@ -523,10 +709,15 @@ def fetch_mea(source_key: str, meta: Dict, cutoff: datetime) -> Tuple[List[Dict]
     the press release, so bilateral documents are pulled alongside.
     """
     direct, report = _fetch_mea_direct(source_key, meta, cutoff)
-    if not report.broken:
+    # Fall back whenever direct yields no story, not only when it is BROKEN.
+    # MEA is a top-weight primary source, and a run where it contributes
+    # nothing is worth a relay attempt whether the cause was a block, a
+    # rebuild, or a genuinely quiet day. The relay only ever runs when direct
+    # has already produced zero, so it cannot displace the better route.
+    if direct:
         return direct, report
 
-    blocked_reason = report.error
+    blocked_reason = report.error or "direct route returned no releases in window"
     relayed, relay_report = fetch_rss(source_key, meta, cutoff)
     relay_report.route = "fallback: Google News relay (mea.gov.in unreachable)"
     relay_report.error = (
@@ -546,9 +737,22 @@ def _fetch_mea_direct(
     candidates: List[Dict] = []
     statuses: List[str] = []
 
-    for label, url in MEA_LISTINGS:
+    for label, publication_id in MEA_LISTINGS:
         try:
-            resp = session.get(url, timeout=REQUEST_TIMEOUT)
+            resp = session.get(
+                MEA_API,
+                params={
+                    "publicationId": publication_id,
+                    "KeywordName": "",
+                    "SortBy": "new",
+                    "page": 1,
+                    "PageSize": MEA_PAGE_SIZE,
+                    "DateRange": "",
+                    "IsInternalMEA": "false",
+                    "PLngId": 1,
+                },
+                timeout=REQUEST_TIMEOUT,
+            )
         except Exception as exc:
             statuses.append(f"{label}: {type(exc).__name__}")
             continue
@@ -557,16 +761,35 @@ def _fetch_mea_direct(
             continue
 
         soup = BeautifulSoup(resp.text, "lxml")
-        for anchor in soup.select("a[href*='dtl/'], a[href*='?dtl']"):
+        anchors = soup.select("a[href*='dtl/'], a[href*='?dtl']")
+        if not anchors:
+            statuses.append(f"{label}: HTTP 200 but no release links")
+        # Count release links, not listing pages that happened to answer.
+        # raw_count used to be incremented once per HTTP 200, so three
+        # listings that loaded and parsed to nothing reported raw_count=3.
+        # That reads as EMPTY rather than BROKEN, and because the relay only
+        # fires on BROKEN, MEA silently contributed zero stories with no
+        # fallback attempted. It also hid a stale selector completely: if MEA
+        # changes its markup, this is the counter that has to notice.
+        report.raw_count += len(anchors)
+        for anchor in anchors:
             title = _clean(anchor.get_text(" "))
             if len(title) < 15:
                 continue
             href = anchor.get("href", "")
             link = href if href.startswith("http") else f"https://www.mea.gov.in/{href.lstrip('/')}"
 
-            # The release date sits in the row alongside the link.
-            row = anchor.find_parent(["li", "tr", "div"])
-            published = _parse_mea_date(row.get_text(" ", strip=True) if row else "")
+            # The date sits in its own span in the card that wraps the link.
+            # Fall back to the enclosing row so this still reads if the card
+            # class is renamed again.
+            card = anchor.find_parent(class_="pressRelesastBox")
+            stamp = card.select_one("span.date") if card else None
+            if stamp is None:
+                row = anchor.find_parent(["li", "tr", "div"])
+                stamp_text = row.get_text(" ", strip=True) if row else ""
+            else:
+                stamp_text = stamp.get_text(strip=True)
+            published = _parse_mea_date(stamp_text)
             if published is None or published < cutoff:
                 continue
 
@@ -583,10 +806,12 @@ def _fetch_mea_direct(
                     "primary_url": link,
                 }
             )
-        report.raw_count += 1
 
     if not report.raw_count:
-        report.error = "; ".join(statuses) or "no MEA listing resolved"
+        report.error = (
+            "; ".join(statuses)
+            or "listings resolved but no release links matched the selector"
+        )
         return [], report
 
     report.count = len(candidates)
@@ -599,7 +824,8 @@ def _parse_mea_date(text: str) -> Optional[datetime]:
     match = _MEA_DATE_RE.search(text or "")
     if not match:
         return None
-    month_name, day, year = match.groups()
+    m_first, d_first, d_second, m_second, year = match.groups()
+    month_name, day = (m_first, d_first) if m_first else (m_second, d_second)
     month = _MEA_MONTHS.get(month_name.capitalize())
     if not month:
         return None
