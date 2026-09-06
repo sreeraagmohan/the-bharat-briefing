@@ -13,6 +13,8 @@ Modes:
   python app.py --no-draft          rank only, skip the drafting model
   python app.py --preview           print the email instead of sending it
   python app.py --to me@example.com send to one address only
+  python app.py --weekend           Friday through Sunday evening window
+                                    for the Monday issue
 
 The failure mode this is designed against is a job that runs, sends an email,
 and quietly omits half the news. Every source reports its item count, and a
@@ -24,6 +26,7 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
+from zoneinfo import ZoneInfo
 
 import smtplib
 from email.mime.text import MIMEText
@@ -70,6 +73,41 @@ load_dotenv()
 # has already published, and anything it has not published is worth seeing
 # again.
 LOOKBACK_HOURS = 26
+
+# Weekday issues go out at 09:00 in this timezone. A Friday issue therefore
+# stops covering around then; the Monday issue has to pick up Friday through
+# Sunday evening, which a 26-hour window cannot. --weekend measures from that
+# Friday 09:00, minus the same two-hour overlap the daily cadence uses.
+ISSUE_TZ = ZoneInfo("Asia/Shanghai")
+ISSUE_HOUR = 9
+WEEKDAY_OVERLAP_HOURS = LOOKBACK_HOURS - 24
+
+
+def weekend_lookback_hours(now: Optional[datetime] = None) -> int:
+    """
+    Hours from the most recent Friday issue to now.
+
+    Fired on Sunday evening or Monday morning this spans Friday through
+    Sunday evening. The floor is LOOKBACK_HOURS so an accidental weekday
+    dispatch still covers a full daily window.
+    """
+    if now is None:
+        now = datetime.now(ISSUE_TZ)
+    elif now.tzinfo is None:
+        now = now.replace(tzinfo=ISSUE_TZ)
+    else:
+        now = now.astimezone(ISSUE_TZ)
+
+    days_since_friday = (now.weekday() - 4) % 7
+    friday_issue = (now - timedelta(days=days_since_friday)).replace(
+        hour=ISSUE_HOUR, minute=0, second=0, microsecond=0
+    )
+    if friday_issue > now:
+        friday_issue -= timedelta(days=7)
+
+    window_start = friday_issue - timedelta(hours=WEEKDAY_OVERLAP_HOURS)
+    hours = int((now - window_start).total_seconds() // 3600)
+    return max(hours, LOOKBACK_HOURS)
 
 RECIPIENTS = [
     "sreeraagmohan@gmail.com",
@@ -441,9 +479,17 @@ def run(
     lookback_hours: int = LOOKBACK_HOURS,
     preview: bool = False,
     recipients: Optional[List[str]] = None,
+    weekend: bool = False,
 ) -> int:
-    label = f"backfill {target_date}" if target_date else "nightly run"
+    if target_date:
+        label = f"backfill {target_date}"
+    elif weekend:
+        label = "weekend run"
+    else:
+        label = "nightly run"
     print(f"=== The Bharat Briefing: {label} ===\n")
+    if weekend or lookback_hours != LOOKBACK_HOURS:
+        print(f"Lookback window: {lookback_hours} hours\n")
 
     candidates, reports = collect(target_date=target_date, lookback_hours=lookback_hours)
 
@@ -596,8 +642,17 @@ def main() -> int:
     parser.add_argument(
         "--lookback",
         type=int,
-        default=LOOKBACK_HOURS,
+        default=None,
         help=f"hours to look back (default {LOOKBACK_HOURS}, which overlaps the daily cadence by two hours so no gap opens between runs)",
+    )
+    parser.add_argument(
+        "--weekend",
+        action="store_true",
+        help=(
+            "look back from the Friday 09:00 issue (Asia/Shanghai, minus a "
+            "two-hour overlap) so the Monday briefing covers Friday through "
+            "Sunday evening"
+        ),
     )
     args = parser.parse_args()
 
@@ -608,13 +663,21 @@ def main() -> int:
         except ValueError:
             parser.error("--backfill expects YYYY-MM-DD")
 
+    if args.lookback is not None:
+        lookback_hours = args.lookback
+    elif args.weekend:
+        lookback_hours = weekend_lookback_hours()
+    else:
+        lookback_hours = LOOKBACK_HOURS
+
     return run(
         dry_run=args.dry_run,
         target_date=target_date,
         draft=not args.no_draft,
-        lookback_hours=args.lookback,
+        lookback_hours=lookback_hours,
         preview=args.preview,
         recipients=args.to,
+        weekend=args.weekend,
     )
 
 

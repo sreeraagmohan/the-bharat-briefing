@@ -10,8 +10,10 @@ filter, deduplication precedence, PIB timestamp parsing, and the placement
 gates from docs/placement-rules.md.
 """
 
+import os
 import sys
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from dedupe import (
     Story,
@@ -665,6 +667,35 @@ def test_rubric_totals():
     check("maximum total is 38", int(MAX_TOTAL), 38)
 
 
+def test_weekend_lookback():
+    print("\nweekend lookback")
+    os.environ.setdefault("OPENAI_API_KEY", "sk-test")
+    from app import LOOKBACK_HOURS, weekend_lookback_hours
+
+    shanghai = ZoneInfo("Asia/Shanghai")
+
+    sunday_evening = datetime(2026, 9, 6, 19, 0, tzinfo=shanghai)
+    check(
+        "Sunday 19:00 covers Friday 07:00 through now (60h)",
+        weekend_lookback_hours(sunday_evening),
+        60,
+    )
+
+    monday_issue = datetime(2026, 9, 7, 9, 0, tzinfo=shanghai)
+    check(
+        "Monday 09:00 covers Friday 07:00 through now (74h)",
+        weekend_lookback_hours(monday_issue),
+        74,
+    )
+
+    friday_evening = datetime(2026, 9, 4, 19, 0, tzinfo=shanghai)
+    check(
+        "Friday evening still floors at the daily window",
+        weekend_lookback_hours(friday_evening),
+        LOOKBACK_HOURS,
+    )
+
+
 if __name__ == "__main__":
     test_scope_filter()
     test_normalisation()
@@ -690,6 +721,7 @@ if __name__ == "__main__":
     test_relevance_floor()
     test_house_style()
     test_rubric_totals()
+    test_weekend_lookback()
 
     print("\n" + "=" * 60)
     if FAILURES:

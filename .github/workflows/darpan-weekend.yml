@@ -1,0 +1,78 @@
+name: Darpan Weekend Briefing
+
+# Weekday issues go out at 09:00. The daily job looks back 26 hours, so a
+# Monday issue would otherwise miss Friday afternoon through Sunday. Dispatch
+# this on Sunday evening (or Monday morning before the issue) to cover that
+# gap. --weekend measures from Friday 09:00 Asia/Shanghai minus a two-hour
+# overlap, the same overlap the daily cadence uses.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Fetch every source and print counts only, send nothing"
+        type: boolean
+        default: false
+      lookback_hours:
+        description: "Override lookback hours. Leave 0 to cover from Friday 09:00 Asia/Shanghai (minus 2h overlap) to now"
+        type: number
+        default: 0
+
+jobs:
+  run-darpan-weekend:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run tests
+        run: python test_pipeline.py
+
+      - name: Restore TBB archive cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: tbb-archive-${{ github.run_id }}
+          restore-keys: |
+            tbb-archive-
+
+      - name: Run Darpan weekend window
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SMTP_SERVER: "smtp.gmail.com"
+          SMTP_PORT: "587"
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+        run: |
+          args=()
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          lookback="${{ inputs.lookback_hours }}"
+          lookback="${lookback%.*}"
+          if [ -n "$lookback" ] && [ "$lookback" != "0" ]; then
+            args+=(--lookback "$lookback")
+          else
+            args+=(--weekend)
+          fi
+          python app.py "${args[@]}"
+
+      - name: Upload run artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: darpan-weekend-${{ github.run_id }}
+          path: bharat_briefing_*.txt
+          if-no-files-found: warn
+          retention-days: 14
