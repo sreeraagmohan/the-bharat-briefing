@@ -36,6 +36,7 @@ from fetchers import (
     _devanagari_share,
     _parse_mea_date,
     _parse_pib_timestamp,
+    _status_error,
 )
 from sources import SOURCES
 from ranker import (
@@ -211,6 +212,12 @@ def test_retry_statuses():
     check("403 is not retried", 403 in RETRY_STATUSES, False)
     check("404 is not retried", 404 in RETRY_STATUSES, False)
     check("more than one attempt", RETRY_TOTAL >= 1, True)
+    # The November 29 and December 6, 2026 logs said "HTTP 403 after 3 retries"
+    # for The Guardian. 403 is not retried, and the message has to say so.
+    blocked = _status_error(403)
+    check("403 names the block", "blocked from this network" in blocked, True)
+    check("403 does not claim the retries ran", "after" in blocked, False)
+    check("503 names the retries", f"after {RETRY_TOTAL} retries" in _status_error(503), True)
 
 
 # ========= MEA dates =========
@@ -533,6 +540,16 @@ def test_relay_fallback():
     check("The Indian Express declares a relay", bool(meta.get("relay_url")), True)
     check("its direct URL is the publisher's own",
           meta["url"].startswith("https://indianexpress.com"), True)
+
+    guardian = SOURCES["guardian_india"]
+    check("The Guardian declares a relay",
+          "news.google.com" in guardian.get("relay_url", ""), True)
+    check("the Guardian relay stays on the publisher",
+          "site:theguardian.com" in guardian["relay_url"], True)
+    check("the Guardian relay requires India in the headline",
+          "intitle:India" in guardian["relay_url"], True)
+    check("the Guardian direct URL remains the section feed",
+          guardian["url"], "https://www.theguardian.com/world/india/rss")
 
     calls = []
     original = fetchers._read_feed
