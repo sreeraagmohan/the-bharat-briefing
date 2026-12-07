@@ -147,6 +147,14 @@ request comes from, not the request.
   one source. It read directly at 60 items on the same CI run that Indian
   Express failed, and returns HTTP 403 from a machine where Indian Express
   works. There is no one network on which every source resolves.
+- `theguardian.com`: every path, including the India RSS and `robots.txt`.
+  Fastly answers a datacentre IP with HTTP 403 and a 9-byte `Forbidden`.
+  The India feed read directly from GitHub Actions through the November 22,
+  2026 weekend run (4 items that week, 5 on November 8, 1 on October 25) and
+  returned HTTP 403 on November 29 and December 6, 2026, which failed both
+  weekend runs. The runner already sends a browser user agent, so this is the
+  network. The relay query has to require India in the headline (`intitle:`).
+  `India site:theguardian.com` returns the whole paper.
 
 The pattern for these is direct first, relay second. Give the source a
 `relay_url` in the registry alongside its `url` and the generic RSS fetcher

@@ -127,6 +127,22 @@ RETRY_TOTAL = 3
 RETRY_BACKOFF = 1.5  # 0s, 1.5s, 3s, 6s between attempts
 
 
+def _status_error(status_code: int) -> str:
+    """
+    What to record when a feed answers with a non-200 the session let through.
+
+    401, 403, and 404 are not in RETRY_STATUSES. A block or a missing URL is a
+    settled answer, and the message has to say that. Calling a 403 "after 3
+    retries" sends the next reader looking at the backoff. 429 and 5xx are
+    retried, so those still name the attempts.
+    """
+    if status_code in (401, 403):
+        return f"HTTP {status_code} (blocked from this network; not retried)"
+    if status_code == 404:
+        return f"HTTP {status_code} (not found; not retried)"
+    return f"HTTP {status_code} after {RETRY_TOTAL} retries (host unavailable)"
+
+
 def _session() -> requests.Session:
     s = requests.Session()
     s.headers.update(BROWSER_HEADERS)
@@ -237,10 +253,7 @@ def _read_feed(
         # outage that outlasted every retry. A 200 with no items is a feed that
         # answered and had nothing, which is a selector or a URL problem.
         if resp.status_code != 200:
-            report.error = (
-                f"HTTP {resp.status_code} after {RETRY_TOTAL} retries "
-                f"({'blocked from this network' if resp.status_code in (401, 403) else 'host unavailable'})"
-            )
+            report.error = _status_error(resp.status_code)
         else:
             report.error = "HTTP 200 but the feed carried zero entries (dead or moved URL)"
         return [], report

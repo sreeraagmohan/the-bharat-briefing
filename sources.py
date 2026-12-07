@@ -273,8 +273,29 @@ INTERNATIONAL_FEEDS = {
         "weight": 1.3,
         "fetcher": "rss",
     },
+    # theguardian.com returns a 9-byte Fastly "Forbidden" to datacentre IPs.
+    # The India feed read directly from GitHub Actions through the November 22,
+    # 2026 weekend run, then HTTP 403 on November 29 and December 6, which
+    # failed both of those runs. The same 403 reproduces from a datacentre
+    # network against every path tried, including robots.txt. The URL is
+    # unchanged. Direct stays first: on a network where the section feed
+    # answers, it is 20 current India-desk items with body text.
+    #
+    # The relay has to require the place in the headline. A plain
+    # `site:theguardian.com` search, and an `India site:theguardian.com`
+    # search, both return the whole paper (Ukraine, the Premier League, UK
+    # tax) inside one weekend window. `intitle:` keeps India-desk headlines.
+    # Verified live on December 6, 2026: the query below returned the tiger
+    # escape, the Lok Sabha delimitation bill, and the November 20 sentencing
+    # story the November 22 issue had taken from the direct feed.
     "guardian_india": {
         "url": "https://www.theguardian.com/world/india/rss",
+        "relay_url": (
+            "https://news.google.com/rss/search?"
+            "q=(intitle:India+OR+intitle:Indian+OR+intitle:Modi+OR+intitle:Delhi"
+            "+OR+intitle:Mumbai+OR+intitle:Kashmir)+site:theguardian.com"
+            "&hl=en&gl=IN&ceid=IN:en"
+        ),
         "display": "The Guardian",
         "kind": "outlet",
         "weight": 1.4,
